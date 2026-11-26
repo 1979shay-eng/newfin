@@ -177,7 +177,7 @@ export async function syncEntity(entity, { incremental = true } = {}) {
       const r = await syncEntity(e, { incremental: !opt('--company') })
       written += r.rows_written
       ok++
-      log(`✓ ${r.company}${r.kepler ? ' → קפלר: ' + r.kepler : ''}: ${r.reports} דוחות, ${r.rows_written} שורות חדשות`)
+      log(`✓ ${r.company}${r.kepler ? ' → שמיר: ' + r.kepler : ''}: ${r.reports} דוחות, ${r.rows_written} שורות חדשות`)
     } catch (err) {
       failed++
       console.error(`✗ ${e.name}: ${err.message}`)

@@ -1,16 +1,16 @@
 // דוחות כספיים ממאיה → kepler_reports (PDF/HTML באחסון kepler-files + טקסט מחולץ)
 //
 // **לפי דרישה בלבד.** מורידים את הדוחות של חברה אחת כשמבקשים אותם:
-//   - מ-claude.ai: קפלר (kepler_fetch_reports) מעיר את התהליך fetch-reports.yml ב-GitHub,
-//     שמריץ את הסקריפט הזה עם --job; בסיום נכתב jobs/{job}.json לאחסון וקפלר קורא אותו.
+//   - מ-claude.ai: שמיר (shamir_fetch_reports) מעיר את התהליך fetch-reports.yml ב-GitHub,
+//     שמריץ את הסקריפט הזה עם --job; בסיום נכתב jobs/{job}.json לאחסון ושמיר קורא אותו.
 //   - מהמחשב: node collector/financial-reports.mjs --company "מטריקס"
-// דוחות חדשים של חברות שכבר בקפלר נשמרים בלי הסקריפט הזה: run.mjs רואה אותם
+// דוחות חדשים של חברות שכבר בשמיר נשמרים בלי הסקריפט הזה: run.mjs רואה אותם
 // כשהם עוברים בפיד (ראה saveKeplerReports שם). אין סריקה של חברות.
 //
 // שני מצבים:
 //   --bundle (ברירת מחדל)  הסט המלא לניתוח: דוח שנתי אחרון, רבעוני אחרון, מצגת אחרונה,
 //                           מצגת שנתית, דוח דירוג (מעקב) אחרון, מצבת התחייבויות אחרונה (HTML).
-//                           מדווח אילו משבצות לא נמצאו (missing) — קפלר מתריע למשתמש.
+//                           מדווח אילו משבצות לא נמצאו (missing) — שמיר מתריע למשתמש.
 //   --latest N              N הדוחות/מצגות האחרונים בלי משבצות (היסטוריה).
 //
 // איך מוצאים: אין במאיה נקודת קצה "דיווחים לפי חברה" פתוחה, אבל
@@ -136,7 +136,7 @@ try {
   result.kepler_entity = entity?.name ?? null
   const have = await savedReportIds({ mayaCompanyId: company.maya_company_id })
 
-  console.log(`▸ ${company.name_he} (מאיה ${company.maya_company_id})${entity ? ' → קפלר: ' + entity.name : ''}; ${have.size} דוחות כבר שמורים; מצב: ${MODE}`)
+  console.log(`▸ ${company.name_he} (מאיה ${company.maya_company_id})${entity ? ' → שמיר: ' + entity.name : ''}; ${have.size} דוחות כבר שמורים; מצב: ${MODE}`)
   ;({ browser, ctx } = await openMaya())
   const seed = (await seedReportId(company.id)) || (await seedFromMaya(ctx, company.maya_company_id))
   if (!seed) throw new Error(`לא נמצא אף דיווח של ${company.name_he} במאיה`)

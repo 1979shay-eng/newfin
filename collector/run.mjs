@@ -8,8 +8,8 @@ import { db, upsertCompany, getMayaSourceId, upsertItems, getEnrichedMap } from 
 import { classifyCompanySectors } from './sectors.mjs'
 import { classifyReport, matchKeplerEntity, savedReportIds, fetchAndStoreReport } from './kepler-link.mjs'
 
-// שכבת הדוחות של קפלר: כשדוח (רבעוני/שנתי/מצגת/דירוג מעקב/מצבת התחייבויות) של חברה
-// שכבר בקפלר עובר בפיד — שומרים אותו מיד (PDF/HTML + טקסט). בלי סריקה: הדיווחים ממילא
+// שכבת הדוחות של שמיר: כשדוח (רבעוני/שנתי/מצגת/דירוג מעקב/מצבת התחייבויות) של חברה
+// שכבר בשמיר עובר בפיד — שומרים אותו מיד (PDF/HTML + טקסט). בלי סריקה: הדיווחים ממילא
 // כבר כאן, רק בודקים מי מהם דוח.
 async function saveKeplerReports(ctx, raw) {
   const cands = []
@@ -26,13 +26,13 @@ async function saveKeplerReports(ctx, raw) {
   for (const c of cands) {
     if (have.has(c.rep.id)) continue
     const entity = await matchKeplerEntity(c.company.name_he)
-    if (!entity) continue // לא בקפלר — לא מורידים (לפי דרישה בלבד)
+    if (!entity) continue // לא בשמיר — לא מורידים (לפי דרישה בלבד)
     try {
       const row = await fetchAndStoreReport(ctx, c.rep, c.company, entity)
       saved++
-      console.log(`📄 קפלר: נשמר "${c.rep.title}" של ${entity.name} (${row.pages ?? '?'} עמ')`)
+      console.log(`📄 שמיר: נשמר "${c.rep.title}" של ${entity.name} (${row.pages ?? '?'} עמ')`)
     } catch (e) {
-      console.warn(`⚠️  קפלר: "${c.rep.title}" לא נשמר — ${e.message}`)
+      console.warn(`⚠️  שמיר: "${c.rep.title}" לא נשמר — ${e.message}`)
     }
   }
   return saved
@@ -131,11 +131,11 @@ try {
   const { count } = await upsertItems(items)
   console.log(`✅ נשמרו/עודכנו: ${count} פריטים ממאיה`)
 
-  // דוחות כספיים חדשים של חברות קפלר — נשמרים כשהם עוברים כאן (ראה למעלה)
+  // דוחות כספיים חדשים של חברות שמיר — נשמרים כשהם עוברים כאן (ראה למעלה)
   try {
     await saveKeplerReports(ctx, raw)
   } catch (e) {
-    console.warn('⚠️  שמירת דוחות לקפלר נכשלה:', e.message)
+    console.warn('⚠️  שמירת דוחות לשמיר נכשלה:', e.message)
   }
 
   // ── סיווג חברות לסקטור (ממלא בהדרגה את companies.sector) ──

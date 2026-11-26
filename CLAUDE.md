@@ -192,11 +192,13 @@ FocusFin (dash.focusfin.co.il) כבר עושה קרולר פיננסי ממוק�
 
 **סקריפט תיקון רטרואקטיבי:** `node collector/rescore-noise.mjs` (מצב יבש) / `--apply`. נחוץ כי האספן מדרג רק דיווחים שנשלפים מחדש (חלון ~יום), ו-`getEnrichedMap` משמר ציון קיים לפריטים מועשרים. המדיניות: טופס שגרתי נכפה למטה **גם אם ה-AI נתן ציון גבוה** (ה-AI נתן 8 ל"פתיחת מסחר — עושה שוק"); פריט מועשר שאינו טופס שגרתי — לא נוגעים.
 
-**15.11.2026 — שכבת הדוחות של קפלר (באספן הזה, לטבלאות `kepler_*`). הכל לפי דרישה, אין סריקה.** קפלר (`Downloads\kepler`, מחבר MCP) משיג דוחות כספיים דרך הקוד כאן, כי כאן יש Playwright שעובר את מאיה ואותו Supabase:
-- `collector/financial-reports.mjs --company X [--bundle | --latest N] [--job id]` — דוחות ממאיה דרך `siblings` של הדיווח האחרון בטבלת items → `kepler-files` + טקסט (pdfjs ל-PDF, `htmlToText` לטפסי HTML ב-windows-1255) → `kepler_reports`. `--bundle` = שש משבצות (`DOSSIER_SLOTS`): שנתי, רבעוני, מצגת, מצגת שנתית (period_end 31.12), דירוג-מעקב (לא הנפקה), מצבת התחייבויות (ת126, HTML); מדווח `missing`. מופעל **מ-claude.ai** דרך `.github/workflows/fetch-reports.yml` (workflow_dispatch; קפלר קורא ל-GitHub API עם PAT) או ידנית. בסיום כותב `jobs/{job}.json` לאחסון.
-- `run.mjs → saveKeplerReports`: כשדוח רבעוני/שנתי של חברה **שכבר בקפלר** עובר בפיד הרגיל — נשמר מיד. בלי חיפוש לפי חברות.
-- `collector/magna-xbrl.mjs` — נתוני iXBRL ממגנא (API רשמי, חינמי) → `kepler_financials`. לא חובה: הכלי `kepler_financials` שולף ממגנא בעצמו כשאין שמור.
-- עזרים משותפים: `collector/kepler-link.mjs` (סיווג כותרת, תאריך תקופה כולל אנגלית, קישור לישות קפלר, `fetchAndStoreReport`). תלות חדשה: `pdfjs-dist`.
+**26.11.2026 — קפלר הוחלף בשם שמיר** (על שם תולעת השמיר). מחבר: `Downloads\shamir`, כתובת `functions/v1/shamir`, כלים `shamir_*` (קריאות `kepler_*` עדיין מתקבלות). **שמות פנימיים שנשארו בכוונה** (הנתונים לא זזו): טבלאות `kepler_*`, דלי `kepler-files`, הסודות `KEPLER_TOKEN`/`KEPLER_GITHUB_TOKEN`, הקובץ `kepler-link.mjs` והפונקציות `saveKeplerReports`/`matchKeplerEntity`, השדה `kepler_entity` ב-`jobs/{job}.json`. פונקציית ה-Edge הישנה `kepler` עדיין פרוסה עד שהסקיל ב-claude.ai יוחלף.
+
+**15.11.2026 — שכבת הדוחות של שמיר (באספן הזה, לטבלאות `kepler_*`). הכל לפי דרישה, אין סריקה.** שמיר (`Downloads\shamir`, מחבר MCP) משיג דוחות כספיים דרך הקוד כאן, כי כאן יש Playwright שעובר את מאיה ואותו Supabase:
+- `collector/financial-reports.mjs --company X [--bundle | --latest N] [--job id]` — דוחות ממאיה דרך `siblings` של הדיווח האחרון בטבלת items → `kepler-files` + טקסט (pdfjs ל-PDF, `htmlToText` לטפסי HTML ב-windows-1255) → `kepler_reports`. `--bundle` = שש משבצות (`DOSSIER_SLOTS`): שנתי, רבעוני, מצגת, מצגת שנתית (period_end 31.12), דירוג-מעקב (לא הנפקה), מצבת התחייבויות (ת126, HTML); מדווח `missing`. מופעל **מ-claude.ai** דרך `.github/workflows/fetch-reports.yml` (workflow_dispatch; שמיר קורא ל-GitHub API עם PAT) או ידנית. בסיום כותב `jobs/{job}.json` לאחסון.
+- `run.mjs → saveKeplerReports`: כשדוח רבעוני/שנתי של חברה **שכבר בשמיר** עובר בפיד הרגיל — נשמר מיד. בלי חיפוש לפי חברות.
+- `collector/magna-xbrl.mjs` — נתוני iXBRL ממגנא (API רשמי, חינמי) → `kepler_financials`. לא חובה: הכלי `shamir_financials` שולף ממגנא בעצמו כשאין שמור.
+- עזרים משותפים: `collector/kepler-link.mjs` (סיווג כותרת, תאריך תקופה כולל אנגלית, קישור לישות שמיר, `fetchAndStoreReport`). תלות חדשה: `pdfjs-dist`.
 
 **מפתחות:** `.env.local` (אתר), `collector/.env` (מנוע: service key + GROQ). ב-GitHub Secrets: SUPABASE_URL / SUPABASE_SERVICE_KEY / GROQ_API_KEY. הכל מחוץ ל-git.
 

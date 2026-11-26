@@ -1,11 +1,11 @@
-// שכבת הדוחות של קפלר — עזרים משותפים לשני האספנים:
+// שכבת הדוחות של שמיר (לשעבר קפלר; שמות הקובץ, הפונקציות והטבלאות kepler_* נשארו בכוונה) — עזרים משותפים לשני האספנים:
 //   financial-reports.mjs  (PDF ממאיה)      ·  magna-xbrl.mjs (נתונים מתויגים ממגנא)
-// קפלר יושב באותו פרויקט Supabase של האתר, ולכן האספן כותב ישירות לטבלאות kepler_*.
+// שמיר יושב באותו פרויקט Supabase של האתר, ולכן האספן כותב ישירות לטבלאות kepler_*.
 import { createRequire } from 'node:module'
 import { db } from './db.mjs'
 
-// ── קישור לישות בקפלר ─────────────────────────────────────────────
-// שמות החברות שונים בכל מקור: מאיה "מטריקס", מגנא "מטריקס אי.טי. בע\"מ", קפלר "מטריקס אי.טי".
+// ── קישור לישות בשמיר ─────────────────────────────────────────────
+// שמות החברות שונים בכל מקור: מאיה "מטריקס", מגנא "מטריקס אי.טי. בע\"מ", שמיר "מטריקס אי.טי".
 // משווים אחרי נירמול (בלי בע"מ/סיומות תאגיד/פיסוק), ואז לפי כינויים.
 // הסיומות מוסרות אחרי שהפיסוק כבר הפך לרווח: בע"מ → "בע מ", אי.טי → "אי טי".
 const CORP_SUFFIX = /(^|\s)(בע מ|בעמ|ltd|limited|inc|plc|corp|corporation)(?=\s|$)/g
@@ -34,7 +34,7 @@ export async function loadKeplerCompanies() {
   return entityCache
 }
 
-// מחזיר { id, name } של ישות קפלר התואמת לשם חברה, או null.
+// מחזיר { id, name } של ישות שמיר התואמת לשם חברה, או null.
 // התאמה מדויקת קודם; אחר כך הכלה (שם קצר בתוך ארוך) רק כשיש מועמד יחיד.
 export async function matchKeplerEntity(...names) {
   const ents = await loadKeplerCompanies()
@@ -212,7 +212,7 @@ export async function uploadToKepler(path, buf, contentType) {
   return path
 }
 
-// תוצאת הבאה לפי דרישה — קפלר (kepler_fetch_status) קורא את הקובץ הזה כדי לדעת שהסתיים.
+// תוצאת הבאה לפי דרישה — שמיר (shamir_fetch_status) קורא את הקובץ הזה כדי לדעת שהסתיים.
 export async function writeJobStatus(job, obj) {
   if (!job) return
   const body = Buffer.from(JSON.stringify({ job, ...obj, finished_at: new Date().toISOString() }))
