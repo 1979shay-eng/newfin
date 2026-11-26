@@ -37,6 +37,23 @@ export default function Admin() {
   const [events, setEvents] = useState<EventRow[]>([])
   const [reports, setReports] = useState<EventRow[]>([])
   const [loading, setLoading] = useState(true)
+  // גישה לדף השווקים לפי משתמש (users.markets_access) + שמירות שעדיין בדרך
+  const [access, setAccess] = useState<Record<string, boolean>>({})
+  const [saving, setSaving] = useState<Record<string, boolean>>({})
+  const [accessError, setAccessError] = useState<string | null>(null)
+
+  const toggleAccess = async (u: UserStat) => {
+    const next = !access[u.id]
+    setAccessError(null)
+    setAccess((a) => ({ ...a, [u.id]: next }))
+    setSaving((s) => ({ ...s, [u.id]: true }))
+    const { error } = await supabase.rpc('set_markets_access', { target: u.id, allowed: next })
+    setSaving((s) => ({ ...s, [u.id]: false }))
+    if (error) {
+      setAccess((a) => ({ ...a, [u.id]: !next }))
+      setAccessError(`השינוי לא נשמר (${u.email ?? u.id}). נסה שוב.`)
+    }
+  }
 
   useEffect(() => {
     if (!isAdmin) return
@@ -55,9 +72,13 @@ export default function Admin() {
         .eq('type', 'error_report')
         .order('created_at', { ascending: false })
         .limit(30),
-    ]).then(([u, e, r]) => {
+      supabase.from('users').select('id, markets_access'),
+    ]).then(([u, e, r, a]) => {
       if (!alive) return
       setUsers((u.data as UserStat[]) ?? [])
+      setAccess(
+        Object.fromEntries(((a.data as { id: string; markets_access: boolean }[]) ?? []).map((x) => [x.id, x.markets_access])),
+      )
       setEvents((e.data as unknown as EventRow[]) ?? [])
       setReports((r.data as unknown as EventRow[]) ?? [])
       setLoading(false)
@@ -133,7 +154,12 @@ export default function Admin() {
           {/* טבלת משתמשים */}
           <div className="lg:col-span-3">
             <h2 className="mb-2 text-sm font-semibold text-slate-600">משתמשים ({users.length})</h2>
-            <div className="overflow-hidden rounded-xl border border-slate-200">
+            {accessError && (
+              <p role="alert" className="mb-2 text-[13px] font-semibold" style={{ color: 'var(--down)' }}>
+                {accessError}
+              </p>
+            )}
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full text-right text-sm">
                 <thead className="bg-white shadow-sm text-[11px] uppercase text-slate-500">
                   <tr>
@@ -141,6 +167,9 @@ export default function Admin() {
                     <th className="px-3 py-2 font-medium">כניסה אחרונה</th>
                     <th className="px-3 py-2 text-center font-medium">כניסות</th>
                     <th className="px-3 py-2 text-center font-medium">מעקב</th>
+                    <th className="px-3 py-2 text-center font-medium" title="גישה לדף השווקים">
+                      שווקים
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.05]">
@@ -166,11 +195,21 @@ export default function Admin() {
                       <td className="px-3 py-2.5 text-slate-400">{relTime(u.last_seen)}</td>
                       <td className="px-3 py-2.5 text-center tabular-nums text-slate-600">{u.login_count}</td>
                       <td className="px-3 py-2.5 text-center tabular-nums text-slate-600">{u.watch_count}</td>
+                      <td className="px-3 py-2.5 text-center">
+                        {/* למנהל יש גישה תמיד — המתג מוצג דלוק ונעול */}
+                        <AccessSwitch
+                          on={u.is_admin || !!access[u.id]}
+                          locked={u.is_admin}
+                          busy={!!saving[u.id]}
+                          label={`גישה לדף השווקים — ${u.email ?? 'משתמש'}`}
+                          onToggle={() => toggleAccess(u)}
+                        />
+                      </td>
                     </tr>
                   ))}
                   {users.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="px-3 py-6 text-center text-slate-500">
+                      <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
                         עדיין אין משתמשים רשומים.
                       </td>
                     </tr>
@@ -206,6 +245,47 @@ export default function Admin() {
         </div>
       )}
     </div>
+  )
+}
+
+// מתג הרשאה — מסילה 36×20, ידית 16. ב-RTL "דלוק" = הידית זזה שמאלה (לסוף השורה).
+// nf-hit מרחיב את שטח הנגיעה ל-44px במסך מגע בלי לשנות את הגודל החזותי.
+function AccessSwitch({
+  on,
+  locked,
+  busy,
+  label,
+  onToggle,
+}: {
+  on: boolean
+  locked: boolean
+  busy: boolean
+  label: string
+  onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      title={locked ? 'למנהל יש גישה תמיד' : on ? 'יש גישה — לחיצה מבטלת' : 'אין גישה — לחיצה נותנת גישה'}
+      disabled={locked || busy}
+      onClick={onToggle}
+      className="nf-hit relative inline-flex h-5 w-9 shrink-0 items-center rounded-full align-middle transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed"
+      style={{
+        // כבוי: אפור שעומד ב-3:1 מול המשטח (רכיב ממשק), לא קו המפריד הבהיר
+        background: on ? 'var(--accent-fill)' : 'color-mix(in oklab, var(--muted2) 75%, var(--surface))',
+        opacity: locked ? 0.55 : busy ? 0.75 : 1,
+        outlineColor: 'var(--accent)',
+      }}
+    >
+      <span
+        aria-hidden
+        className="absolute right-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ease-out"
+        style={{ transform: on ? 'translateX(-16px)' : 'translateX(0)' }}
+      />
+    </button>
   )
 }
 

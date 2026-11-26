@@ -15,6 +15,14 @@ import { LEGAL_PAGES } from './lib/legal'
 import { useAuth } from './lib/useAuth'
 import { trackPageView } from './lib/track'
 
+// דף השווקים — רק למנהל ולמי שהמנהל נתן לו גישה. לכל השאר הדף "לא קיים"
+// (לא "אין הרשאה" — לא חושפים שיש דף כזה). הנתונים עצמם חסומים גם באחסון.
+function MarketsGate() {
+  const { canViewMarkets, profileLoading } = useAuth()
+  if (profileLoading) return null
+  return canViewMarkets ? <Markets /> : <NotFound />
+}
+
 // רושם צפייה בעמוד בכל שינוי נתיב (ממוזער — לא רושם אותו נתיב פעמיים ברצף).
 function RouteTracker() {
   const { pathname } = useLocation()
@@ -56,7 +64,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Layout />}>
           <Route index element={<Feed />} />
-          <Route path="markets" element={<Markets />} />
+          <Route path="markets" element={<MarketsGate />} />
           <Route path="indicators" element={<Indicators />} />
           <Route path="companies" element={<Companies />} />
           <Route path="company/:slug" element={<CompanyProfile />} />

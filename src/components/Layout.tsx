@@ -7,9 +7,17 @@ import { DISCLAIMER, LEGAL_PAGES } from '../lib/legal'
 
 // desktopOnly — קישור בתדירות נמוכה שנושר מהבר במסך צר כדי לפנות מקום
 // ליעדים האמיתיים (פיד, חברות). "אודות" מופיע בפוטר בכל הרזולוציות.
-const navItems: { to: string; label: string; end?: boolean; adminOnly?: boolean; desktopOnly?: boolean }[] = [
+// marketsOnly — רק למנהל ולמי שקיבל גישה לשווקים (users.markets_access)
+const navItems: {
+  to: string
+  label: string
+  end?: boolean
+  adminOnly?: boolean
+  marketsOnly?: boolean
+  desktopOnly?: boolean
+}[] = [
   { to: '/', label: 'פיד', end: true },
-  { to: '/markets', label: 'שווקים' },
+  { to: '/markets', label: 'שווקים', marketsOnly: true },
   { to: '/indicators', label: 'אינדיקטורים' },
   { to: '/companies', label: 'חברות' },
   { to: '/about', label: 'אודות', desktopOnly: true },
@@ -33,11 +41,11 @@ function Logo() {
 }
 
 export default function Layout() {
-  const { user, signOut, isAdmin } = useAuth()
+  const { user, signOut, isAdmin, canViewMarkets } = useAuth()
   const { theme, toggle } = useTheme()
   const [authOpen, setAuthOpen] = useState(false)
   const initial = (user?.email ?? '?').trim().charAt(0).toUpperCase()
-  const items = navItems.filter((n) => !n.adminOnly || isAdmin)
+  const items = navItems.filter((n) => (!n.adminOnly || isAdmin) && (!n.marketsOnly || canViewMarkets))
   // דפי לוח (כרטיסים בגריד) מנצלים מסך רחב; דפי קריאה נשארים צרים
   const { pathname } = useLocation()
   const width = WIDE_ROUTES.includes(pathname) ? 'max-w-[1600px]' : 'max-w-[1200px]'

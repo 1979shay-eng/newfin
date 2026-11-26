@@ -12,6 +12,8 @@ export type Profile = {
   email: string | null
   tier: 'free' | 'premium'
   is_admin: boolean
+  // גישה לדף השווקים — המנהל נותן אותה לכל משתמש בנפרד (דף הניהול)
+  markets_access: boolean
 }
 
 type AuthState = {
@@ -19,7 +21,11 @@ type AuthState = {
   user: User | null
   profile: Profile | null
   isAdmin: boolean
+  // דף השווקים: מנהל, או משתמש שהמנהל נתן לו גישה
+  canViewMarkets: boolean
   loading: boolean
+  // הפרופיל (ובו is_admin) נטען אחרי הסשן — עד אז אי אפשר לדעת אם המשתמש מנהל
+  profileLoading: boolean
   configured: boolean
   signInWithGoogle: () => Promise<void>
   signOut: () => Promise<void>
@@ -30,6 +36,8 @@ const AuthContext = createContext<AuthState | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
+  // המשתמש שעבורו הסתיימה טעינת הפרופיל (גם אם לא נמצאה שורה)
+  const [profileFor, setProfileFor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   // מזהי משתמשים שכבר רשמנו להם כניסה בחיים של הטאב (מונע ספירת login כפולה ברענון)
   const loggedIn = useRef<Set<string>>(new Set())
@@ -64,11 +72,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let alive = true
     supabase
       .from('users')
-      .select('id, email, tier, is_admin')
+      .select('id, email, tier, is_admin, markets_access')
       .eq('id', uid)
       .maybeSingle()
       .then(({ data }) => {
-        if (alive && data) setProfile(data as Profile)
+        if (!alive) return
+        if (data) setProfile(data as Profile)
+        setProfileFor(uid)
       })
     // last_seen — סימון נוכחות, לא קריטי אם נכשל
     void supabase.from('users').update({ last_seen: new Date().toISOString() }).eq('id', uid)
@@ -100,8 +110,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         session,
         user: session?.user ?? null,
         profile,
-        isAdmin: profile?.is_admin ?? false,
+        isAdmin: !!profile && profile.id === session?.user?.id && profile.is_admin,
+        canViewMarkets:
+          !!profile && profile.id === session?.user?.id && (profile.is_admin || profile.markets_access),
         loading,
+        profileLoading: !!session?.user && profileFor !== session.user.id,
         configured: isSupabaseConfigured,
         signInWithGoogle,
         signOut,

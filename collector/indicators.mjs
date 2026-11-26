@@ -327,8 +327,8 @@ async function shiller() {
   return out
 }
 
-async function loadJson(path) {
-  const { data } = await db.storage.from(BUCKET).download(path)
+async function loadJson(path, bucket = BUCKET) {
+  const { data } = await db.storage.from(bucket).download(path)
   if (!data) return null
   try {
     return JSON.parse(await data.text())
@@ -923,8 +923,9 @@ console.log('🧭 אינדיקטורים — מתחיל...')
 
 const [summary, history, prev, prevErp] = await timed('קבצים קודמים מהאחסון', () =>
   Promise.all([
-    loadJson('market/summary.json'),
-    loadJson('market/history.json'),
+    // קבצי השווקים יושבים באחסון הפרטי (markets.mjs); פלט האינדיקטורים נשאר ציבורי
+    loadJson('market/summary.json', 'private-data'),
+    loadJson('market/history.json', 'private-data'),
     loadJson('market/indicators-v2.json'),
     loadJson('market/erp-history.json'),
   ]),

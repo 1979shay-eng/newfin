@@ -1,6 +1,8 @@
 // סיכום מסחר — ישראל וארה"ב, יומי ו-7 ימי מסחר, כולל פילוח סקטוריאלי.
-// הפלט: קובץ JSON אחד (market/summary.json) באחסון הציבורי של Supabase, שדף
-// "סיכום מסחר" באתר קורא ישירות. אין טבלה — הנתונים נגזרים מחדש בכל ריצה.
+// הפלט: קובץ JSON אחד (market/summary.json) באחסון הפרטי של Supabase (private-data),
+// שדף "שווקים" באתר קורא ישירות. אין טבלה — הנתונים נגזרים מחדש בכל ריצה.
+// האחסון פרטי (26.11.2026): הדף גלוי רק למנהל ולמי שקיבל גישה (users.markets_access);
+// מדיניות האחסון (can_view_markets) חוסמת את הקובץ גם למי שמנחש את הכתובת.
 //
 // מקורות (כולם ציבוריים וחינמיים):
 //   ישראל — אתר הבורסה (api.tase.co.il): היסטוריית מדדים, הרכב ת"א-35/125 עם
@@ -18,7 +20,7 @@ import { db } from './db.mjs'
 const TASE = 'https://api.tase.co.il/api'
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
-const BUCKET = 'public-data'
+const BUCKET = 'private-data'
 const DAYS = 7 // חלון "7 ימי מסחר"
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -990,13 +992,12 @@ function writeNote(lead, sectors, key) {
 const t0 = Date.now()
 console.log('📊 סיכום מסחר — מתחיל...')
 
-// אחסון ציבורי לקובץ הסיכום (נוצר פעם אחת)
+// האחסון הפרטי ומדיניות הקריאה שלו נוצרים במיגרציה (markets_private_access) —
+// אסור ליצור אותו כאן מחדש כציבורי
 const { data: buckets } = await db.storage.listBuckets()
-if (!buckets?.some((b) => b.name === BUCKET)) {
-  const { error } = await db.storage.createBucket(BUCKET, { public: true })
-  if (error) throw error
-  console.log(`🪣 נוצר אחסון ציבורי ${BUCKET}`)
-}
+const bucket = buckets?.find((b) => b.name === BUCKET)
+if (!bucket) throw new Error(`האחסון ${BUCKET} לא קיים — יש להריץ את המיגרציה markets_private_access`)
+if (bucket.public) throw new Error(`האחסון ${BUCKET} מוגדר ציבורי — נתוני השווקים חייבים להיות פרטיים`)
 
 const [il, us, eu] = await Promise.all([
   collectIsrael().catch((e) => ({ indices: [], sectorIndices: [], breakdown: {}, errors: [`ישראל: ${e.message}`] })),

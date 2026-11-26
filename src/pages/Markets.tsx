@@ -121,8 +121,8 @@ const PERIOD_LABEL: Record<Period, string> = {
   ytd: 'מתחילת השנה',
 }
 
-const summaryUrl = supabase.storage.from('public-data').getPublicUrl('market/summary.json').data.publicUrl
-
+// הקובץ באחסון פרטי: ההורדה נשלחת עם זהות המשתמש המחובר, ומדיניות האחסון
+// (can_view_markets) מחזירה אותו רק למנהל ולמי שקיבל גישה. אין כתובת ציבורית.
 function useSummary() {
   const [data, setData] = useState<Summary | null>(null)
   const [error, setError] = useState(false)
@@ -130,10 +130,9 @@ function useSummary() {
     let alive = true
     const load = async () => {
       try {
-        // פרמטר זמן עוקף מטמון — הקובץ מתעדכן כל כמה דקות
-        const r = await fetch(`${summaryUrl}?t=${Date.now()}`)
-        if (!r.ok) throw new Error(String(r.status))
-        const j = (await r.json()) as Summary
+        const { data: blob, error: err } = await supabase.storage.from('private-data').download('market/summary.json')
+        if (err || !blob) throw err ?? new Error('empty')
+        const j = JSON.parse(await blob.text()) as Summary
         if (alive) {
           setData(j)
           setError(false)
