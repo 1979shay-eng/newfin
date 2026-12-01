@@ -369,7 +369,8 @@ export async function fetchAndStoreReport(ctx, rep, company, entity) {
   const htm = (full.attachments || []).find((a) => String(a.fileType) === 'htm')
   const xbrl = (full.attachments || []).find((a) => String(a.fileType) === 'xbrl')
   // טפסים מובנים (מצבת התחייבויות) מגיעים כ-HTML בלבד; עבורם ה-HTML הוא המקור
-  const useIx = !pdf && ixbrl && rep.kind !== 'debt'
+  // כשיש iXBRL — הוא הדוח עצמו; קובצי PDF לצדו הם נספחים (שומות, מכתבי הסכמה)
+  const useIx = ixbrl && (rep.kind === 'quarterly' || rep.kind === 'annual' || !pdf) && rep.kind !== 'debt'
   const useHtml = !useIx && htm && (!pdf || rep.kind === 'debt')
   const row = {
     maya_report_id: String(rep.id),
@@ -385,6 +386,10 @@ export async function fetchAndStoreReport(ctx, rep, company, entity) {
     form_id: full.formId || null,
     fetched_at: new Date().toISOString(),
     error: null,
+    // טקסט חדש → התקציר השמור (של שמיר) כבר לא תקף
+    digest: null,
+    digest_meta: null,
+    digest_version: null,
   }
   if (useIx) {
     const raw = await mayaFile(ctx, `${MAYA_FILES}/${ixbrl.url}`, 180000)
