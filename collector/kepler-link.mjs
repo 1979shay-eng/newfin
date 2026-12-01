@@ -205,6 +205,99 @@ export function htmlToText(buf) {
     .join('\n')
 }
 
+// ── דוחות iXBRL של מאיה (מ-2026: דוח רבעוני/שנתי בלי PDF) ──────────────
+// הקובץ הוא PDF שהומר ל-HTML במיקום מוחלט: עמוד = div.stl_02, שורה = div עם top/left,
+// מילה = span. המילים בשורה עברית שמורות בסדר חזותי (משמאל לימין) — הופכים לסדר לוגי
+// (רצפים באנגלית נשארים בסדרם, פיסוק שוליים חוזר לסוף). התגים ix:* נשמרים כטקסט רגיל.
+const HEB = /[֐-׿]/
+function fixToken(t) {
+  // בשורה עברית: ".1.11" → "1.11." (פיסוק שוליים חוזר לסוף)
+  const m = t.match(/^([.,:;!?]+)(.*[\p{L}\p{N}].*)$/u)
+  return m ? m[2] + m[1] : t
+}
+const LATIN = /^[^֐-׿]*[A-Za-z][^֐-׿]*$/
+function logicalOrder(words) {
+  // היפוך סדר המילים, ואז החזרת רצפים לטיניים ("G City Europe") לסדרם הטבעי
+  const rev = words.slice().reverse().map(fixToken)
+  const out = []
+  for (let i = 0; i < rev.length; ) {
+    if (LATIN.test(rev[i])) {
+      let j = i
+      while (j < rev.length && LATIN.test(rev[j])) j++
+      out.push(...rev.slice(i, j).reverse())
+      i = j
+    } else out.push(rev[i++])
+  }
+  return out.join(' ')
+}
+export function ixbrlToText(buf) {
+  const decode = (s) =>
+    s.replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+  let html = buf.toString('utf8')
+  html = html.replace(/<ix:header[\s\S]*?<\/ix:header>/gi, '').replace(/<img[^>]*>/gi, '').replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '')
+  const pages = html.split(/<div class="stl_ stl_02">/i).slice(1)
+  if (!pages.length) return ixbrlFormatB(html, decode)
+  const out = []
+  pages.forEach((pg, i) => {
+    const lines = []
+    // שורה: div עם left/top בסגנון; התוכן עד ה-div הבא באותה רמה
+    const re = /<div[^>]*style="[^"]*left:\s*([\d.]+)em;\s*top:\s*([\d.]+)em;[^"]*"[^>]*>([\s\S]*?)(?=<div[^>]*style="[^"]*left:|$)/gi
+    let m
+    while ((m = re.exec(pg))) {
+      const words = []
+      const sre = /<span[^>]*>([\s\S]*?)<\/span>/gi
+      let s
+      const inner = m[3].replace(/<\/?ix:[^>]*>/gi, '')
+      while ((s = sre.exec(inner))) {
+        const w = decode(s[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()
+        if (w) words.push(w)
+      }
+      if (!words.length) continue
+      let text = words.join(' ')
+      if (HEB.test(text)) text = logicalOrder(text.split(' '))
+      lines.push({ left: Number(m[1]), top: Number(m[2]), text })
+    }
+    // סדר קריאה: מלמעלה למטה; באותה שורה (הפרש גובה קטן) — מימין לשמאל
+    lines.sort((a, b) => (Math.abs(a.top - b.top) < 0.35 ? b.left - a.left : a.top - b.top))
+    const merged = []
+    for (const l of lines) {
+      const last = merged[merged.length - 1]
+      if (last && Math.abs(last.top - l.top) < 0.35) last.text += ' | ' + l.text
+      else merged.push({ top: l.top, text: l.text })
+    }
+    out.push(`[עמוד ${i + 1}]`, ...merged.map((l) => l.text), '')
+  })
+  return { text: out.join('\n'), pages: pages.length }
+}
+
+// פורמט שני (div-absolute לעמוד, span class="t ..." לשורה) — הטקסט כבר בסדר לוגי.
+// אם גם הוא לא נמצא — המרה כללית לפי תגי בלוק.
+function ixbrlFormatB(html, decode) {
+  const clean = (s) => decode(s.replace(/<\/?ix:[^>]*>/gi, '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
+  const pages = html.split(/<div[^>]*class="div-absolute"[^>]*>/i).slice(1)
+  const out = []
+  if (pages.length) {
+    pages.forEach((pg, i) => {
+      const lines = []
+      const re = /<span[^>]*class="t [^"]*"[^>]*>([\s\S]*?)<\/span>(?=\s*(?:<span[^>]*class="t |<\/div|$))/gi
+      let m
+      while ((m = re.exec(pg))) { const t = clean(m[1]); if (t) lines.push(t) }
+      // טבלאות בתוך העמוד: שורה לכל tr
+      for (const tr of pg.split(/<\/tr\s*>/i).slice(0, -1)) {
+        const cells = tr.split(/<\/t[dh]\s*>/i).map((c) => clean(c.replace(/^[\s\S]*<t[dh][^>]*>/i, ''))).filter(Boolean)
+        if (cells.length > 1) lines.push(cells.join(' | '))
+      }
+      out.push(`[עמוד ${i + 1}]`, ...lines, '')
+    })
+    const text = out.join('\n')
+    if (text.replace(/\[עמוד \d+\]/g, '').trim().length > 2000) return { text, pages: pages.length }
+  }
+  const body = html.replace(/<\/(p|div|tr|h\d|li)\s*>|<br\s*\/?>/gi, '\n').replace(/<\/t[dh]\s*>/gi, ' | ')
+  const text = body.split('\n').map(clean).filter(Boolean).join('\n')
+  return { text, pages: 1 }
+}
+
 export const BUCKET = 'kepler-files'
 export async function uploadToKepler(path, buf, contentType) {
   const { error } = await db.storage.from(BUCKET).upload(path, buf, { contentType, upsert: true })
@@ -270,11 +363,14 @@ export async function savedReportIds({ ids, mayaCompanyId } = {}) {
 // rep: { id, title, kind, publishDate } · company: { maya_company_id, name_he } · entity: { id } | null
 export async function fetchAndStoreReport(ctx, rep, company, entity) {
   const full = await mayaGet(ctx, `/api/v1/reports/${rep.id}`)
-  const pdf = (full.attachments || []).find((a) => String(a.fileType).startsWith('pdf'))
+  const pdf = (full.attachments || []).find((a) => String(a.fileType).toLowerCase().startsWith('pdf'))
+  // מ-2026 דוחות רבעוניים ושנתיים רבים מגיעים כ-iXBRL בלי PDF; ה-htm שלצדו הוא רק דף השער
+  const ixbrl = (full.attachments || []).find((a) => String(a.fileType).toLowerCase() === 'ixbrl')
   const htm = (full.attachments || []).find((a) => String(a.fileType) === 'htm')
   const xbrl = (full.attachments || []).find((a) => String(a.fileType) === 'xbrl')
   // טפסים מובנים (מצבת התחייבויות) מגיעים כ-HTML בלבד; עבורם ה-HTML הוא המקור
-  const useHtml = htm && (!pdf || rep.kind === 'debt')
+  const useIx = !pdf && ixbrl && rep.kind !== 'debt'
+  const useHtml = !useIx && htm && (!pdf || rep.kind === 'debt')
   const row = {
     maya_report_id: String(rep.id),
     maya_company_id: String(company.maya_company_id),
@@ -284,13 +380,24 @@ export async function fetchAndStoreReport(ctx, rep, company, entity) {
     report_kind: rep.kind,
     period_end: periodEndFromTitle(rep.title),
     published_at: new Date(String(full.publishDate || rep.publishDate).replace(/([+-]\d{2}:?\d{2}|Z)?$/, '+02:00')).toISOString(),
-    pdf_url: pdf ? `${MAYA_FILES}/${pdf.url}` : htm ? `${MAYA_FILES}/${htm.url}` : `${MAYA}/he/reports/companies/${company.maya_company_id}`,
+    pdf_url: pdf ? `${MAYA_FILES}/${pdf.url}` : useIx ? `${MAYA_FILES}/${ixbrl.url}` : htm ? `${MAYA_FILES}/${htm.url}` : `${MAYA}/he/reports/companies/${company.maya_company_id}`,
     xbrl_url: xbrl ? `${MAYA_FILES}/${xbrl.url}` : null,
     form_id: full.formId || null,
     fetched_at: new Date().toISOString(),
     error: null,
   }
-  if (useHtml) {
+  if (useIx) {
+    const raw = await mayaFile(ctx, `${MAYA_FILES}/${ixbrl.url}`, 180000)
+    // שומרים בלי התמונות המוטמעות (חוסך חצי מהנפח); הטקסט והתגים נשמרים
+    const buf = Buffer.from(raw.toString('utf8').replace(/<img[^>]*>/gi, ''), 'utf8')
+    row.bytes = raw.length
+    row.file_path = await uploadToKepler(`reports/${company.maya_company_id}/${rep.id}.ixbrl.htm`, buf, 'text/html; charset=utf-8')
+    const { text, pages } = ixbrlToText(buf)
+    row.text = text.slice(0, MAX_TEXT)
+    row.pages = pages
+    row.chars = row.text.length
+    if (row.chars < 2000) row.error = 'iXBRL ריק'
+  } else if (useHtml) {
     const buf = await mayaFile(ctx, `${MAYA_FILES}/${htm.url}`, 60000)
     row.bytes = buf.length
     row.file_path = await uploadToKepler(`reports/${company.maya_company_id}/${rep.id}.htm`, buf, 'text/html; charset=windows-1255')

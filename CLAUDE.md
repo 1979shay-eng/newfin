@@ -199,6 +199,7 @@ FocusFin (dash.focusfin.co.il) כבר עושה קרולר פיננסי ממוק�
 - `run.mjs → saveKeplerReports`: כשדוח רבעוני/שנתי של חברה **שכבר בשמיר** עובר בפיד הרגיל — נשמר מיד. בלי חיפוש לפי חברות.
 - `collector/magna-xbrl.mjs` — נתוני iXBRL ממגנא (API רשמי, חינמי) → `kepler_financials`. לא חובה: הכלי `shamir_financials` שולף ממגנא בעצמו כשאין שמור.
 - עזרים משותפים: `collector/kepler-link.mjs` (סיווג כותרת, תאריך תקופה כולל אנגלית, קישור לישות שמיר, `fetchAndStoreReport`). תלות חדשה: `pdfjs-dist`.
+- **01.12.2026 — דוחות iXBRL:** מ-2026 דוחות רבעוניים ושנתיים רבים מגיעים במאיה בלי PDF — הדוח המלא הוא קובץ `ixbrl` (PDF שהומר ל-HTML), וה-`htm` שלצדו הוא רק דף השער (זה מה שנשמר עד עכשיו, למשל ג'י סיטי רבעון 3: 2,877 תווים). `fetchAndStoreReport` לוקח עכשיו את קובץ ה-iXBRL ו-`ixbrlToText` ממיר אותו לטקסט עם `[עמוד N]`: שני פורמטים (`stl_02` — מילים בסדר חזותי שהופכים; `div-absolute` — כבר לוגי), ונסיגה להמרה כללית. 10 הדוחות שנפגעו הובאו מחדש.
 
 **מפתחות:** `.env.local` (אתר), `collector/.env` (מנוע: service key + GROQ). ב-GitHub Secrets: SUPABASE_URL / SUPABASE_SERVICE_KEY / GROQ_API_KEY. הכל מחוץ ל-git.
 
