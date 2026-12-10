@@ -44,10 +44,20 @@ async function findSiteCompany({ name, mayaId }) {
     return data
   }
   const q = normName(name)
-  const { data, error } = await db.from('companies').select('id,maya_company_id,name_he').ilike('name_he', `%${q.split(' ')[0]}%`).limit(30)
-  if (error) throw error
-  const rows = (data || []).filter((c) => c.maya_company_id)
-  const exact = rows.filter((c) => normName(c.name_he) === q)
+  // חיפוש לפי כל המילים המשמעותיות (2+ אותיות). פעם חיפשנו רק לפי המילה הראשונה —
+  // ובשם עם גרש ("ג'נריישן" → "ג נריישן") המילה הראשונה היא אות בודדת שתופסת כל חברה.
+  const tokens = q.split(' ').filter((t) => t.length >= 2)
+  const search = async (toks) => {
+    let qb = db.from('companies').select('id,maya_company_id,name_he')
+    for (const t of toks) qb = qb.ilike('name_he', `%${t}%`)
+    const { data, error } = await qb.limit(30)
+    if (error) throw error
+    return (data || []).filter((c) => c.maya_company_id)
+  }
+  let rows = tokens.length ? await search(tokens) : []
+  if (!rows.length && tokens.length) rows = await search([[...tokens].sort((a, b) => b.length - a.length)[0]])
+  const compact = (s) => normName(s).replace(/ /g, '')
+  const exact = rows.filter((c) => normName(c.name_he) === q || compact(c.name_he) === compact(name))
   if (exact.length === 1) return exact[0]
   const starts = rows.filter((c) => normName(c.name_he).startsWith(q) || q.startsWith(normName(c.name_he)))
   if (starts.length === 1) return starts[0]
