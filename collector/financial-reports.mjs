@@ -21,6 +21,7 @@
 //        [--job <id>] [--dry]
 import { openMaya } from './maya.mjs'
 import { db } from './db.mjs'
+import { resolveCompany } from './company-match.mjs'
 import { classifyReport, periodEndFromTitle, DOSSIER_SLOTS, DOSSIER_MAX_MONTHS, monthsAgo, matchKeplerEntity, normName, mayaGet, mayaPost, savedReportIds, fetchAndStoreReport, writeJobStatus } from './kepler-link.mjs'
 
 const args = process.argv.slice(2)
@@ -43,28 +44,19 @@ async function findSiteCompany({ name, mayaId }) {
     if (!data) throw new Error(`אין חברה עם מזהה מאיה ${mayaId} בטבלת החברות`)
     return data
   }
-  const q = normName(name)
-  // חיפוש לפי כל המילים המשמעותיות (2+ אותיות). פעם חיפשנו רק לפי המילה הראשונה —
-  // ובשם עם גרש ("ג'נריישן" → "ג נריישן") המילה הראשונה היא אות בודדת שתופסת כל חברה.
-  const tokens = q.split(' ').filter((t) => t.length >= 2)
-  const search = async (toks) => {
-    let qb = db.from('companies').select('id,maya_company_id,name_he')
-    for (const t of toks) qb = qb.ilike('name_he', `%${t}%`)
-    const { data, error } = await qb.limit(30)
-    if (error) throw error
-    return (data || []).filter((c) => c.maya_company_id)
+  // מספר בלבד → מזהה חברה במאיה
+  if (/^\d+$/.test(String(name).trim())) return findSiteCompany({ mayaId: String(name).trim() })
+  // השמות בטבלה הם הקיצורים של הבורסה ("מנורה מב החזקות"); ההתאמה ב-company-match.mjs
+  const { data, error } = await db.from('companies').select('id,maya_company_id,name_he').not('maya_company_id', 'is', null).limit(5000)
+  if (error) throw error
+  const r = resolveCompany(name, data || [])
+  if (r.company) {
+    if (normName(r.company.name_he) !== normName(name)) console.log(`"${name}" זוהתה כ-"${r.company.name_he}"`)
+    return r.company
   }
-  let rows = tokens.length ? await search(tokens) : []
-  if (!rows.length && tokens.length) rows = await search([[...tokens].sort((a, b) => b.length - a.length)[0]])
-  const compact = (s) => normName(s).replace(/ /g, '')
-  const exact = rows.filter((c) => normName(c.name_he) === q || compact(c.name_he) === compact(name))
-  if (exact.length === 1) return exact[0]
-  const starts = rows.filter((c) => normName(c.name_he).startsWith(q) || q.startsWith(normName(c.name_he)))
-  if (starts.length === 1) return starts[0]
-  if (rows.length === 1) return rows[0]
-  if (!rows.length) throw new Error(`"${name}" לא נמצאה בטבלת החברות של האתר`)
-  const err = new Error(`"${name}" לא חד-משמעית. אפשרויות: ${rows.map((c) => c.name_he).slice(0, 8).join(' | ')}`)
-  err.candidates = rows.map((c) => ({ name: c.name_he, maya_company_id: c.maya_company_id }))
+  if (!r.candidates) throw new Error(`"${name}" לא נמצאה בטבלת החברות של האתר`)
+  const err = new Error(`"${name}" לא חד-משמעית. אפשרויות: ${r.candidates.map((c) => c.name_he).slice(0, 8).join(' | ')}`)
+  err.candidates = r.candidates.map((c) => ({ name: c.name_he, maya_company_id: c.maya_company_id }))
   throw err
 }
 
@@ -200,5 +192,12 @@ try {
 }
 result.seconds = Math.round((Date.now() - t0) / 1000)
 console.log(`דוחות: ${result.saved.length} נשמרו, ${result.already.length} כבר היו, ${result.missing.length} חסרים, ${result.errors.length} כשלים, ${result.seconds} שניות`)
+// מאיה חסמה (403 של Incapsula גם אחרי חימום מחדש). עם --retry-pending ה-workflow מריץ שוב
+// בדפדפן חדש אחרי המתנה — לא כותבים סטטוס כישלון, כדי ששמיר ימתין לניסיון השני.
+const blocked = !result.ok && result.errors.some((e) => /-> 403\b/.test(e))
+if (blocked && flag('--retry-pending')) {
+  console.log('מאיה חסמה — ינוסה שוב')
+  process.exit(4)
+}
 await writeJobStatus(JOB, result)
 process.exit(result.ok ? 0 : 1)

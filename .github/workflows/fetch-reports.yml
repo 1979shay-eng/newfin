@@ -64,7 +64,18 @@ jobs:
           IN_JOB: ${{ inputs.job }}
         run: |
           if [ "$IN_MODE" = "latest" ]; then
-            node collector/financial-reports.mjs --company "$IN_COMPANY" --latest "$IN_LIMIT" --job "$IN_JOB"
+            ARGS=(--latest "$IN_LIMIT")
           else
-            node collector/financial-reports.mjs --company "$IN_COMPANY" --bundle --job "$IN_JOB"
+            ARGS=(--bundle)
+          fi
+          # קוד 4 = מאיה חסמה (403). ניסיון שני בדפדפן חדש אחרי המתנה; רק הוא כותב סטטוס כישלון.
+          set +e
+          node collector/financial-reports.mjs --company "$IN_COMPANY" "${ARGS[@]}" --job "$IN_JOB" --retry-pending
+          rc=$?
+          set -e
+          if [ $rc -eq 4 ]; then
+            sleep 90
+            node collector/financial-reports.mjs --company "$IN_COMPANY" "${ARGS[@]}" --job "$IN_JOB"
+          else
+            exit $rc
           fi
