@@ -68,14 +68,14 @@ jobs:
           else
             ARGS=(--bundle)
           fi
-          # קוד 4 = מאיה חסמה (403). ניסיון שני בדפדפן חדש אחרי המתנה; רק הוא כותב סטטוס כישלון.
+          # קוד 4 = מאיה חסמה (403). עד שלושה ניסיונות בדפדפן חדש, בהמתנה הולכת וגדלה;
+          # רק האחרון כותב סטטוס כישלון. (22.12: חסימה החזיקה מעל דקה וחצי ונעלמה תוך 4 דקות)
           set +e
-          node collector/financial-reports.mjs --company "$IN_COMPANY" "${ARGS[@]}" --job "$IN_JOB" --retry-pending
-          rc=$?
-          set -e
-          if [ $rc -eq 4 ]; then
-            sleep 90
-            node collector/financial-reports.mjs --company "$IN_COMPANY" "${ARGS[@]}" --job "$IN_JOB"
-          else
-            exit $rc
-          fi
+          for wait in 0 90 180; do
+            sleep $wait
+            if [ $wait -eq 180 ]; then PENDING=""; else PENDING="--retry-pending"; fi
+            node collector/financial-reports.mjs --company "$IN_COMPANY" "${ARGS[@]}" --job "$IN_JOB" $PENDING
+            rc=$?
+            [ $rc -ne 4 ] && exit $rc
+          done
+          exit 1
