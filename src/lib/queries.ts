@@ -54,9 +54,33 @@ export async function fetchFeed(limit = 40): Promise<FeedItem[]> {
   )
 
   // עיקרון: כל ידיעה חייבת הכוונה — חברה, או תגית סקטור/מאקרו. השאר מוסתר.
-  return mapRows(merged)
-    .filter((it: any) => it.company_id || it.headline_tag)
-    .slice(0, limit + 60) as FeedItem[]
+  return collapseStories(mapRows(merged).filter((it: any) => it.company_id || it.headline_tag)).slice(0, limit + 60)
+}
+
+// אותו סיפור ממספר מקורות (cluster_id משותף, נקבע ב-collector/cluster.mjs) → כרטיס אחד.
+// מוביל: הציון הגבוה, אחריו מי שזוהתה בו חברה, אחריו מי שיש לו שורה תחתונה, ולבסוף
+// הראשון שדיווח — כך עיתון שמצטרף מאוחר לא מקפיץ את הסיפור מחדש לראש הפיד.
+function collapseStories(items: FeedItem[]): FeedItem[] {
+  const groups = new Map<string, FeedItem[]>()
+  for (const it of items) {
+    const key = it.cluster_id ?? it.id
+    groups.set(key, [...(groups.get(key) ?? []), it])
+  }
+  const lead = (a: FeedItem, b: FeedItem) =>
+    b.materiality_score - a.materiality_score ||
+    Number(!!b.company_id) - Number(!!a.company_id) ||
+    Number(!!b.bottom_line) - Number(!!a.bottom_line) ||
+    +new Date(a.published_at) - +new Date(b.published_at)
+  return [...groups.values()]
+    .map((g) => {
+      if (g.length === 1) return g[0]
+      const [first, ...rest] = [...g].sort(lead)
+      return {
+        ...first,
+        also_reported: rest.map((r) => ({ id: r.id, source_name: r.source_name, title: r.title, url: r.original_url })),
+      }
+    })
+    .sort((a, b) => +new Date(b.published_at) - +new Date(a.published_at))
 }
 
 // מיפוי שורת DB (עם joins) לצורת FeedItem — משותף לפיד ולחיפוש הארכיון
@@ -105,7 +129,7 @@ export async function fetchHighImportance(limit = 300): Promise<FeedItem[]> {
     return []
   }
 
-  return mapRows(data ?? []).filter((it: any) => it.company_id || it.headline_tag) as FeedItem[]
+  return collapseStories(mapRows(data ?? []).filter((it: any) => it.company_id || it.headline_tag))
 }
 
 // ── חיפוש ארכיון: עד 9 חודשים אחורה, מול המאגר (לא רק מה שנטען למסך) ──

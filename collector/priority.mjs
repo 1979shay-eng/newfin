@@ -17,6 +17,7 @@ const PENNING = /פנינג|Penning/i
 const ROUTINE = /פתיחת מסחר|מרשם בעלי מניות|מצבת הון|החזקות בעלי עניין|שינוי(?: ב)?החזקות|שטר(?:י)? נאמנות|פרטים מזהים לניירות|אישור מנכ"?ל הבורסה|רישום ניירות ערך|טיוטת (?:תנאי|שטר)|כתבי אופציה לעובדים|ביטול עסקות|זימון אסיפה|תוצאות אסיפה|כתב הצבעה/
 // ציון מתחת לזה = מנוע הכללים זיהה דיווח טכני מובהק (טופס כללי וכד') — לא מועלה
 const MAYA_MIN_SCORE = 3
+const NEWS_REJECTED = 3
 
 // מזהה חברת הבנק (לא "מזרחי טפחות הנפ" — חברת ההנפקות, שכולה דיווחי אג"ח טכניים)
 const MIZRAHI_BANK_NAME = 'מזרחי טפחות'
@@ -40,6 +41,9 @@ export function isPriority(it, bankIds = new Set()) {
   const text = textOf(it)
   if (PENNING.test(text)) return true
   if (MIZRAHI.test(text) || (it.company_id && bankIds.has(it.company_id))) {
+    // ידיעת עיתונות שמיון ה-AI פסל (3 ומטה) — הבנק רק מוזכר, למשל בכתבה על פרסומות.
+    // עד 25.12.2026 גם כזו קפצה ל-9.
+    if (!isMaya(it) && (it.materiality_score ?? 0) <= NEWS_REJECTED) return false
     // דיווח מאיה שגרתי (פתיחת מסחר, החזקות, אסיפות שיפוי וכו') — לא מועלה
     if (isMaya(it) && (ROUTINE.test(it.title ?? '') || (it.materiality_score ?? 0) < MAYA_MIN_SCORE)) return false
     return true

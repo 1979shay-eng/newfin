@@ -161,9 +161,19 @@ export function parseFeed(xml) {
 // טעינת רשימת החברות פעם אחת, ממוינת לפי אורך השם (ארוך קודם — התאמה מדויקת קודמת).
 // סינון לשמות באורך 4+ : שמות בני 3 אותיות (ארד, חמת, עשות) נבלעים בתוך מילים נפוצות.
 let companiesCache = null
+let aliasCache = []
 export async function loadCompanies() {
   if (companiesCache) return companiesCache
-  const { data } = await db.from('companies').select('id, name_he')
+  const { data, error } = await db.from('companies').select('id, name_he')
+  if (error) throw error
+  // הכינויים נפתרים מול הטבלה פעם אחת; כינוי שהחברה שלו לא נמצאה — אזהרה, לא דילוג שקט
+  const idByName = new Map((data || []).map((c) => [c.name_he?.trim(), c.id]))
+  aliasCache = []
+  for (const a of ALIASES) {
+    if (idByName.has(a.name)) aliasCache.push({ ...a, id: idByName.get(a.name) })
+    else console.warn(`⚠️ כינוי "${a.as}" מפנה לחברה "${a.name}" שלא קיימת בטבלה`)
+  }
+  aliasCache.sort((a, b) => b.as.length - a.as.length)
   companiesCache = (data || [])
     .filter((c) => c.name_he && c.name_he.trim().length >= 4)
     .map((c) => ({ id: c.id, name: c.name_he.trim() }))
@@ -185,12 +195,62 @@ const STOP = new Set(['בינלאומי', 'מבנה'])
 // ירושלים) תפס "חוף ירושלים בבת ים" ו"ירושלים מחפשת צל", ו"רפאל" תפס
 // "ליובל רפאל היו 200 דירות אירוח". 33 זיהויי-שווא ב-21 יום.
 const AMBIGUOUS = new Set([
-  'אדמה', 'אזורים', 'איילון', 'אלומה', 'אלמוג', 'אלעד', 'אמות', 'אמנת',
-  'אנליסט', 'אקסל', 'ארזים', 'בליץ', 'ברנד', 'גולד', 'גולף', 'חשמל',
-  'יוזמות', 'יצוא', 'ירושלים', 'כנפיים', 'לאומי', 'לכיש', 'מגידו', 'מהדרין',
-  'מקורות', 'ניסן', 'נובה', 'סקופ', 'פוקס', 'פועלים', 'צרפתי', 'קליל',
-  'רפאל', 'רימון', 'תעוזה', 'תשתיות אנרגיה',
+  'אדמה', 'אזורים', 'איילון', 'אלומה', 'אלמוג', 'אמות', 'אמנת',
+  'אנליסט', 'אקסל', 'ארזים', 'בליץ', 'ברנד', 'גולד', 'גולף',
+  'יוזמות', 'ירושלים', 'כנפיים', 'לאומי', 'לכיש', 'מגידו', 'מהדרין',
+  'מקורות', 'נובה', 'סקופ', 'פוקס', 'צרפתי', 'קליל',
+  'רפאל', 'רימון', 'תשתיות אנרגיה',
 ])
+
+// שמות שברוב המכריע של הכותרות אינם החברה: שמות פרטיים ומשפחה ("אודי ניסן", "הראל
+// ויזל", "אלעד גיל") ומילים יומיומיות ("מגדל בן 40 קומות", "עסקת חשמל"). הקשר פיננסי
+// בכותרת לא מספיק להם — נדרש סימן שמדובר בחברה (companyCue). 25.12.2026: 32 מתוך
+// 173 שיוכי-חברה בשבוע היו שגויים, כמעט כולם מהשמות האלה.
+const STRICT = new Set([
+  'אוריין', 'אלעד', 'הראל', 'חשמל', 'יצוא', 'מגדל', 'ניסן', 'פועלים', 'פנטהאוז',
+  'תורג\'מן', 'תעוזה',
+])
+
+// איך העיתונות קוראת לחברה ← השם שלה בבורסה. בלי זה "הפועלים", "טבע" ו"נופר" לא זוהו
+// והידיעה נזרקה (כך נעלמה תוכנית הפרישה של הפועלים, 25.12.2026).
+// loose = הכינוי הוא גם מילה/שם רגיל, ולכן נדרש סימן שמדובר בחברה.
+const ALIASES = [
+  { as: 'בנק הפועלים', name: 'פועלים' },
+  { as: 'הפועלים', name: 'פועלים' },
+  { as: 'לאומי טרייד', name: 'לאומי' },
+  { as: 'הבנק הבינלאומי', name: 'בינלאומי' },
+  { as: 'טבע', name: 'טבע', loose: true },
+  { as: 'נופר אנרגיה', name: 'נופר אנרג\'י' },
+  { as: 'נופר', name: 'נופר אנרג\'י', loose: true },
+  { as: 'פז', name: 'פז אנרגיה', loose: true },
+  { as: 'ביג', name: 'ביג', loose: true },
+  { as: 'שטראוס', name: 'שטראוס גרופ' },
+  { as: 'קבוצת עזריאלי', name: 'עזריאלי קבוצה' },
+  { as: 'אנלייט', name: 'אנלייט אנרגיה' },
+  { as: 'דוראל', name: 'דוראל אנרגיה' },
+  { as: 'או.פי.סי', name: 'או.פי.סי אנרגיה' },
+  { as: 'OPC', name: 'או.פי.סי אנרגיה' },
+  { as: 'ICL', name: 'איי.סי.אל' },
+  { as: 'בזן', name: 'בתי זיקוק' },
+  { as: 'בז"ן', name: 'בתי זיקוק' },
+  { as: 'אשטרום', name: 'אשטרום קבוצה' },
+  { as: 'שפיר', name: 'שפיר הנדסה', loose: true },
+  { as: 'קבוצת דלק', name: 'דלק קבוצה' },
+  { as: 'פתאל', name: 'פתאל החזקות' },
+  { as: 'אלביט', name: 'אלביט מערכות' },
+  { as: 'התעשייה האווירית', name: 'תעשיה אוירית' },
+  { as: 'מנורה מבטחים', name: 'מנורה מב החזקות' },
+  { as: 'מגדל ביטוח', name: 'מגדל' },
+  { as: 'אלטשולר שחם', name: 'אלטשולר שחם פנ' },
+  { as: 'מימון ישיר', name: 'מימון ישיר קב' },
+  { as: 'נאוויטס', name: 'נאוויטס פטרו' },
+  { as: 'ניו מד', name: 'ניו-מד אנרג יהש' },
+  { as: 'ניומד', name: 'ניו-מד אנרג יהש' },
+  { as: 'ישראמקו', name: 'ישראמקו יהש' },
+  { as: 'תדיראן', name: 'תדיראן גרופ' },
+  { as: 'ארבה', name: 'ארבה רובוטיקס' },
+  { as: 'י.ב התחדשות', name: 'י.ב התחדשות-ש' },
+]
 
 // סימני הקשר כלכלי/שוק-הון בכותרת — תנאי להתאמת שם דו-משמעי.
 const FIN_CONTEXT =
@@ -238,29 +298,44 @@ const normQuotes = (s) => s.replace(/[’‘׳`]/g, "'").replace(/[”“״]/g, 
 // שם דו-משמעי בתקציר נחשב "שם חברה" רק בהקשר של חברה: אחרי "החברה/חברת/מניית/
 // בנק/קבוצת", בתוך מרכאות, או לפני פועל של תנועת מניה/פעולה עסקית. בלי זה
 // "מקורות המימון", "אספקת חשמל" ו"חזון לאומי" נתפסו כחברות.
-const CUE_BEFORE = /(?:החברה|חברת|מניית|מניות|בנק|קבוצת)\s*['"]?$/
-const CUE_AFTER = /^['"]?\s*(?:זינק|מזנק|קפצ|קופצ|עלת|עול|ירד|יורד|צלל|נפל|איבד|הודיע|דיווח|חתמ|רכש|מכר|השלימ)/
+const CUE_BEFORE = /(?:^|[\s'"(])[ובכלמשה]{0,2}(?:החברה|חברת|מניית|מניות|בנק|קבוצת|עסקת)\s*['"]?$/
+const CUE_AFTER =
+  /^['"]?\s*(?:זינק|מזנק|קפצ|קופצ|עלת|עול|ירד|יורד|צלל|נפל|איבד|הודיע|דיווח|חתמ|חותמ|רכש|רוכש|תרכוש|רוצה לרכוש|מכר|מוכר|תמכור|השלימ|מגייס|גייס|תגייס|מכחיש|בוחנ|תקים|תשלם|תפטר|יפטר|משיק|זכת|זוכ|התאושש|ממשיכ|צפויה|במו["״”]?מ|במשא ומתן|במגעים|נגד |תובעת|תבע)/
 function companyCue(text, idx, name) {
   const pre = text.slice(Math.max(0, idx - 12), idx)
   const post = text.slice(idx + name.length, idx + name.length + 12)
   return CUE_BEFORE.test(pre) || CUE_AFTER.test(post) || (/['"]$/.test(pre) && /^['"]/.test(post))
 }
 
-// מזהה חברה מהכותרת: מחזיר { company_id, company_name } או ריק.
-// דורש שם מוקף בגבול-מילה משני הצדדים. ארוך-קודם מצמצם התאמות-שווא.
-// שם דו-משמעי (AMBIGUOUS) מותאם רק אם יש הקשר פיננסי, ואחרי סילוק צירופים כוזבים.
-export function matchCompany(title, companies) {
+// מזהה חברה מהכותרת: מחזיר { company_id, company_name } או ריק. ארוך-קודם מצמצם
+// התאמות-שווא. ארבע דרגות, מהבטוח לחשוד:
+//   שם רגיל      — מילה שלמה, גם עם אותיות שימוש צמודות ("לאנרג'יקס", "בקמטק").
+//   כינוי        — ראה ALIASES; loose דורש סימן-חברה.
+//   AMBIGUOUS    — דורש הקשר פיננסי, אחרי סילוק צירופים כוזבים, בלי אותיות שימוש
+//                  ("הלאומי" אינו לאומי).
+//   STRICT       — דורש סימן-חברה צמוד לשם.
+export function matchCompany(rawTitle, companies) {
+  const title = normQuotes(rawTitle)
   const hasFinContext = FIN_CONTEXT.test(title)
-  let strippedCache = null // מחושב פעם אחת, רק אם נתקלים בשם דו-משמעי
-  for (const c of companies) {
-    if (STOP.has(c.name)) continue
-    let haystack = title
-    if (AMBIGUOUS.has(c.name)) {
-      if (!hasFinContext) continue
-      if (strippedCache === null) strippedCache = stripFalseColloc(title)
-      haystack = strippedCache
+  const stripped = stripFalseColloc(title)
+  const cued = (name, prefix) => wordHits(stripped, name, prefix).some((i) => companyCue(stripped, i, name))
+  // קודם שם נקי, ורק אם אין — שם עם אות שימוש: ב"מיזוג בין קרדן נדל"ן לקרדן ישראל"
+  // וב"אלקו ואנרג'יקס מתחזקות" החברה הראשית היא זו שבלי האות.
+  for (const prefix of [false, true]) {
+    for (const c of companies) {
+      if (STOP.has(c.name)) continue
+      const guarded = STRICT.has(c.name) || AMBIGUOUS.has(c.name)
+      if (guarded && prefix) continue
+      const hit = STRICT.has(c.name)
+        ? cued(c.name)
+        : AMBIGUOUS.has(c.name)
+          ? hasFinContext && hasWord(stripped, c.name)
+          : wordHits(title, c.name, prefix).length > 0
+      if (hit) return { company_id: c.id, company_name: c.name }
     }
-    if (hasWord(haystack, c.name)) return { company_id: c.id, company_name: c.name }
+    for (const a of aliasCache) {
+      if (a.loose ? cued(a.as, prefix) : wordHits(title, a.as, prefix).length > 0) return { company_id: a.id, company_name: a.name }
+    }
   }
   return { company_id: null, company_name: null }
 }
@@ -277,7 +352,7 @@ export function inventedCompany(text, source, companies) {
   for (const c of companies) {
     if (STOP.has(c.name)) continue
     let hits = wordHits(ai, c.name)
-    if (AMBIGUOUS.has(c.name)) hits = hits.filter((i) => companyCue(ai, i, c.name))
+    if (AMBIGUOUS.has(c.name) || STRICT.has(c.name)) hits = hits.filter((i) => companyCue(ai, i, c.name))
     if (hits.length && !wordHits(src, c.name, true).length) return c.name
   }
   return null

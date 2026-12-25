@@ -106,6 +106,22 @@ export async function getEnrichedMap(reportIds) {
   return map
 }
 
+// מצב השמור של ידיעות עיתונות: Map maya_report_id → שורה. משמש את מיון ה-AI
+// (triage.mjs): מה כבר מוין, ומה הכותרת והחברה שנקבעו לו — כדי שהאיסוף הבא לא ידרוס אותן.
+export async function getStoredNews(reportIds) {
+  const map = new Map()
+  const ids = [...new Set(reportIds.filter(Boolean))]
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await db
+      .from('items')
+      .select('maya_report_id, title, company_id, bottom_line, materiality_score, direction')
+      .in('maya_report_id', ids.slice(i, i + 200))
+    if (error) throw error
+    for (const row of data || []) map.set(row.maya_report_id, row)
+  }
+  return map
+}
+
 // מכניס/מעדכן פריטים במסד לפי maya_report_id (מאפשר העשרה חוזרת)
 export async function upsertItems(items) {
   if (!items.length) return { count: 0 }

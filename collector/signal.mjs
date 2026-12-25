@@ -130,9 +130,9 @@ export function blendScore(ruleScore, aiScore) {
   return Math.max(ruleScore - 2, Math.min(ruleScore + 2, aiScore))
 }
 
-export function flagDeadModel(status) {
+export function flagDeadModel(status, model = MODEL) {
   if (status !== 404) return
-  console.error(`⛔ המודל ${MODEL} לא קיים יותר בשירות Groq — ההעשרה מושבתת. יש להחליף מודל ב-signal.mjs`)
+  console.error(`⛔ המודל ${model} לא קיים יותר בשירות Groq — ההעשרה מושבתת. יש להחליף מודל ב-signal.mjs`)
   process.exitCode = 3
 }
 

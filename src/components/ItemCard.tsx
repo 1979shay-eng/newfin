@@ -236,6 +236,32 @@ export default function ItemCard({
         )}
       </div>
 
+      {/* אותו סיפור במקורות נוספים — כל שם הוא קישור לכתבה שלו */}
+      {!!item.also_reported?.length && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px]" style={{ color: 'var(--muted)' }}>
+          <span>דווח גם ב:</span>
+          {item.also_reported.map((r) =>
+            r.url && /^https?:\/\//i.test(r.url) ? (
+              <a
+                key={r.id}
+                href={r.url}
+                target="_blank"
+                rel="noreferrer"
+                title={r.title}
+                className="nf-hit font-semibold hover:underline"
+                style={{ color: 'var(--ink2)' }}
+              >
+                {r.source_name}
+              </a>
+            ) : (
+              <span key={r.id} title={r.title}>
+                {r.source_name}
+              </span>
+            ),
+          )}
+        </p>
+      )}
+
       {reporting && <ReportForm item={item} onDone={() => setReporting(false)} />}
     </article>
   )

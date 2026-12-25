@@ -1,10 +1,12 @@
 // הרצת חדשות קלה: RSS + נושאי + Yahoo — בלי מאיה ובלי דפדפן (Playwright).
 // רצה במקביל לריצת מאיה הכבדה (run.mjs) בדקות אחרות — מכפילה את קצב הרענון
 // של הפיד בלי עלות: אין דפדפן להתקין, הריצה מסתיימת תוך ~דקה.
-// דה-דופ ההעשרה (getEnrichedMap) מונע שריפת מכסת Groq על פריטים שכבר הועשרו.
+// ידיעה שכבר מוינה או הועשרה נטענת מהמאגר (getStoredNews) ולא שורפת מכסת Groq שוב.
 import { scoreReport } from './materiality.mjs'
 import { enrich, blendScore, signalEnabled } from './signal.mjs'
-import { upsertItems, getEnrichedMap, linkHeadlineTags } from './db.mjs'
+import { triageNews, NEWS_REJECTED } from './triage.mjs'
+import { clusterNews } from './cluster.mjs'
+import { upsertItems, getStoredNews, linkHeadlineTags } from './db.mjs'
 import { fetchAllRss, isClickbait, bodyReveals } from './rss.mjs'
 import { collectThematic } from './thematic.mjs'
 import { collectYahoo } from './yahoo.mjs'
@@ -13,6 +15,7 @@ import { priorityTag } from './priority.mjs'
 
 const ENRICH_TOP = 16
 const ENRICH_MIN = 5 // סף ציון-כללים להעשרה — מתחתיו לא שורפים מכסת Groq על שגרה
+const ENRICH_FULL = 8 // מציון זה ידיעה שמוינה כעת מקבלת גם ניתוח מלא
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 console.log('📰 NewFin News Collector — איסוף חדשות קל (ללא מאיה)...')
@@ -55,23 +58,41 @@ try {
       return false
     })
   console.log(`📰 ${rssRaw.length} ידיעות RSS → ${rssBase.length} נשמרות (חברה/סקטור/מאקרו)`)
-  const rssEnrichedMap = await getEnrichedMap(rssBase.map((r) => r.it.maya_report_id))
+  // מה שכבר מוין בסבב קודם: נטען מהמאגר כמות שהוא, כולל הכותרת והחברה שנקבעו לו.
+  // שורה תחתונה = עבר; ציון 3 בלי שורה תחתונה = נפסל (רק המיון נותן 3 לעיתונות).
+  const stored = await getStoredNews(rssBase.map((r) => r.it.maya_report_id))
+  const pending = []
+  // החברה מזוהה מחדש בכל סבב; אם במאגר נקבעה אחרת (המיון פסל את השיוך, או שהשיוך
+  // הישן היה שגוי) — עדיף בלי חברה מאשר חברה לא נכונה.
+  const dropCompanyUnless = (r, id) => {
+    if (!r.it.company_id || r.it.company_id === id) return
+    r.it.company_id = null
+    r.it.company_name = null
+    r.headlineTag ??= classifyHeadline(r.it.title) ?? (r.it.feed_sector ? { tag: r.it.feed_sector, type: 'sector' } : null)
+  }
   for (const r of rssBase) {
-    const ex = rssEnrichedMap.get(r.it.maya_report_id)
-    if (ex) {
+    const ex = stored.get(r.it.maya_report_id)
+    if (ex?.bottom_line) {
       r.bottom_line = ex.bottom_line
       r.score.materiality_score = ex.materiality_score
       r.score.direction = ex.direction
-    }
+      r.it.title = ex.title
+      dropCompanyUnless(r, ex.company_id)
+    } else if (ex && ex.materiality_score <= NEWS_REJECTED) {
+      r.score.materiality_score = ex.materiality_score
+      dropCompanyUnless(r, ex.company_id)
+    } else pending.push(r)
   }
+  if (signalEnabled) await triageNews(pending)
   rssBase.sort((a, b) => b.score.materiality_score - a.score.materiality_score)
   let rssEnriched = 0
   if (signalEnabled) {
     for (let i = 0; i < rssBase.length && rssEnriched < ENRICH_TOP; i++) {
       if (rssBase[i].score.materiality_score < ENRICH_MIN) break // ממוין יורד
-      if (rssBase[i].bottom_line) continue
+      // למה שמוין כעת יש כבר שורה קצרה; רק ידיעה מהותית במיוחד מצדיקה בקשה נוספת
+      if (rssBase[i].bottom_line && !(rssBase[i].fresh && rssBase[i].score.materiality_score >= ENRICH_FULL)) continue
       const e = await enrich(rssBase[i].it)
-      if (e) {
+      if (e?.bottom_line) {
         rssBase[i].score.materiality_score = blendScore(rssBase[i].score.materiality_score, e.materiality_score)
         rssBase[i].score.direction = e.direction
         rssBase[i].bottom_line = e.bottom_line
@@ -79,7 +100,7 @@ try {
       }
       await sleep(2500)
     }
-    console.log(`🧠 הועשרו ${rssEnriched} ידיעות RSS חדשות (${rssEnrichedMap.size} כבר מועשרות — דולגו)`)
+    console.log(`🧠 הועשרו ${rssEnriched} ידיעות RSS חדשות (${rssBase.length - pending.length} כבר מוינו — דולגו)`)
   }
   const rssItems = rssBase.map(({ it, score, bottom_line }) => ({
     source_id: it.source_id,
@@ -133,6 +154,13 @@ try {
   }
 } catch (e) {
   console.warn('⚠️  איסוף Yahoo נכשל:', e.message)
+}
+
+// ── איחוד כפילויות: אותו סיפור ממקורות שונים → קבוצה אחת ──
+try {
+  await clusterNews()
+} catch (e) {
+  console.warn('⚠️  איחוד כפילויות נכשל:', e.message)
 }
 
 console.log(`\n⏱️  ${((Date.now() - t0) / 1000).toFixed(1)} שניות`)

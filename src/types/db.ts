@@ -46,11 +46,19 @@ export interface Item {
 }
 
 // פריט מועשר לתצוגה (עם שמות מצורפים ותגיות)
+export interface AlsoReported {
+  id: string
+  source_name: string
+  title: string
+  url: string | null
+}
+
 export interface FeedItem extends Item {
   source_name: string
   company_name?: string | null
   company_sector?: string | null
   headline_tag?: string | null // תגית סקטור/מאקרו לכתבות בלי חברה
   headline_type?: 'sector' | 'macro' | null
+  also_reported?: AlsoReported[] // אותו סיפור במקורות נוספים (cluster_id משותף)
   tags?: string[]
 }

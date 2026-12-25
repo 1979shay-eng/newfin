@@ -40,6 +40,8 @@ console.log(`נשלפו ${rows.length} פריטים מ-${MONTHS_BACK} החודש
 const changes = []
 for (const r of rows) {
   const source = r.source_id === mayaId ? 'maya' : 'news'
+  // ידיעת עיתונות ב-3 נפסלה במיון ה-AI (triage.mjs) — הכללים לא מחזירים אותה לפיד
+  if (source === 'news' && r.materiality_score <= 3) continue
   const next = scoreReport({ title: r.title }, { source })
   const isRoutine = next.materiality_score <= 2 // רק טפסים שגרתיים מגיעים ל-2
   if (r.bottom_line && !isRoutine) continue // שיפוט ה-AI גובר
