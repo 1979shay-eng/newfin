@@ -1,0 +1,42 @@
+name: התבטאויות בעלי עניין (הרצה ידנית)
+
+# ההרצה השוטפת (08:00 ו-15:00) נמצאת בתוך collect.yml, שהמפעיל שלו אמין.
+# כאן: השלמה לאחור או בדיקה בלי שמירה.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: כמה ימים אחורה
+        default: '14'
+      dry:
+        description: בדיקה בלבד, בלי שמירה
+        type: boolean
+        default: true
+
+concurrency:
+  group: statements
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  statements:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: איסוף התבטאויות
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          DAYS: ${{ inputs.days }}
+          DRY: ${{ inputs.dry }}
+        run: node collector/statements.mjs --days "$DAYS" $([ "$DRY" = "true" ] && echo --dry)
