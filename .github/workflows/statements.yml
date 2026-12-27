@@ -13,6 +13,11 @@ on:
         type: boolean
         default: true
 
+      maya:
+        description: אבחון הודעות מאיה בלבד (בלי AI)
+        type: boolean
+        default: false
+
 concurrency:
   group: statements
   cancel-in-progress: false
@@ -39,4 +44,5 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           DAYS: ${{ inputs.days }}
           DRY: ${{ inputs.dry }}
-        run: node collector/statements.mjs --days "$DAYS" $([ "$DRY" = "true" ] && echo --dry)
+          MAYA: ${{ inputs.maya }}
+        run: node collector/statements.mjs --days "$DAYS" $([ "$DRY" = "true" ] && echo --dry) $([ "$MAYA" = "true" ] && echo --maya)

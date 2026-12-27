@@ -116,7 +116,7 @@ const TOPICS = ['תוצאות ותחזית', 'אסטרטגיה וצמיחה', '�
 
 async function ask(batch) {
   const user = batch
-    .map((c, k) => `i=${k + 1}\nחברה משוערת: ${c.company_name ?? '—'}\nטקסט: ${c.text}`)
+    .map((c, k) => `i=${k + 1}\nטקסט: ${c.text}`)
     .join('\n\n')
   let quota = 0
   for (const model of MODELS) {
@@ -176,9 +176,15 @@ export function verify(out, cand, companies) {
   if (!coWord || !src.includes(coWord)) return { why: `החברה "${co}" לא במקור` }
   // בהודעת מאיה החברה ידועה מהדיווח; בעיתונות — מזוהה מחדש, כי השיוך הקיים נשען על
   // הכותרת בלבד ("הראל ויזל" שויך להראל ביטוח במקום לפוקס)
-  const m = cand.official
-    ? { company_id: cand.company_id, company_name: cand.company_name }
-    : matchCompany(`חברת ${co.replace(/^חברת /, '')}`, companies)
+  // אם התפקיד עצמו נוקב בחברה ("מנכ"ל קבוצת פוקס") — הוא הקובע
+  const asCompany = (x) => matchCompany(`חברת ${x.replace(/^(?:חברת|קבוצת) /, '')}`, companies)
+  const roleCo = (role ?? '').match(/(?:מנכ"לי?ת?|יו"ר|בעלי? (?:ה)?שליטה ב?-?|מייסד) ?(?:של )?((?:קבוצת |חברת |בנק )?[א-ת'".-]{3,}(?: [א-ת'".-]+){0,2})$/)?.[1]
+  let m = cand.official ? { company_id: cand.company_id, company_name: cand.company_name } : { company_id: null }
+  if (!m.company_id && roleCo) m = asCompany(roleCo)
+  if (!m.company_id) m = asCompany(co)
+  // שם פרטי של הדובר שהוא גם שם חברה ("הראל ויזל") אינו זיהוי חברה
+  if (!cand.official && m.company_name && name?.split(' ').includes(m.company_name) && !new RegExp(`(?:חברת|קבוצת|מניית|ביטוח) ${m.company_name}`).test(src))
+    return { why: `"${m.company_name}" הוא שם הדובר` }
   if (!m.company_id) return { why: `"${co}" אינה חברה סחירה מזוהה` }
 
   const context = norm(out.context) || null
@@ -241,7 +247,7 @@ export function pressSnippets(text) {
 }
 
 // ── מועמדים מהודעות החברות במאיה ──
-async function mayaCandidates(sinceIso, limit = MAX_PDFS) {
+async function mayaCandidates(sinceIso, limit = MAX_PDFS, verbose = false) {
   const { data, error } = await db
     .from('items')
     .select('id, title, original_url, published_at, company_id, companies ( name_he ), sources!inner ( name )')
@@ -265,7 +271,10 @@ async function mayaCandidates(sinceIso, limit = MAX_PDFS) {
       try {
         const { text } = await pdfToText(await mayaFile(ctx, r.original_url, 40000), { maxPages: 12 })
         read++
-        if (/מנכ"ל[^.]{0,80}(?:אמר|מסר|ציין|:)/.test(norm(text))) withRole++
+        if (/מנכ"ל[^.]{0,80}(?:אמר|מסר|ציין|:)/.test(norm(text))) {
+          withRole++
+          if (verbose) console.log('  ?', norm(text).match(/.{0,60}מנכ"ל[^.]{0,80}(?:אמר|מסר|ציין|:).{0,120}/)?.[0])
+        }
         for (const s of pressSnippets(text)) {
           out.push({
             item_id: r.id, published_at: r.published_at, company_id: r.company_id,
@@ -286,6 +295,11 @@ async function mayaCandidates(sinceIso, limit = MAX_PDFS) {
 
 async function main() {
   const arg = (n) => { const i = process.argv.indexOf(n); return i > -1 ? process.argv[i + 1] : null }
+  if (process.argv.includes('--maya')) {
+    // אבחון: מה נמצא בהודעות מאיה, בלי AI ובלי שמירה
+    for (const c of await mayaCandidates(new Date(Date.now() - (Number(arg('--days')) || 14) * 86400e3).toISOString(), 120, true)) console.log('  •', c.text)
+    return
+  }
   const days = Number(arg('--days')) || 0
   const dry = process.argv.includes('--dry')
   const slot = days || dry ? null : lastSlot()
