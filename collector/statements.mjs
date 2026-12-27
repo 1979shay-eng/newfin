@@ -19,7 +19,6 @@ import { db } from './db.mjs'
 import { getEnv } from './env.mjs'
 import { flagDeadModel } from './signal.mjs'
 import { loadCompanies, matchCompany } from './rss.mjs'
-import { unsupported } from './triage.mjs'
 
 const GROQ_KEY = getEnv('GROQ_API_KEY')
 // המכסה ב-Groq היא לכל מודל בנפרד: אם הראשון מיצה אותה, עוברים לשני
@@ -98,7 +97,7 @@ export function lastSlot(now = new Date()) {
 }
 
 const SYSTEM = `אתה עורך באתר שוק הון ישראלי. מהטקסטים שתקבל חלץ התבטאויות של בעלי עניין בחברות ציבוריות על עסקי החברה שלהם. JSON בלבד:
-{"items":[{"i":1,"quote":"","name":null,"role":null,"company":"","topic":"","context":""}]}
+{"items":[{"i":1,"quote":"","name":null,"role":null,"company":"","topic":""}]}
 
 מי נחשב: מנכ"ל, יו"ר דירקטוריון, בעל שליטה, בעל מניות מהותי, מייסד, סמנכ"ל, משנה למנכ"ל, דירקטור — בתפקיד כיום.
 מי לא: ועד עובדים, שר, רגולטור, אנליסט, עיתונאי, לקוח, עורך דין, מי שכבר אינו בתפקיד, וחברה זרה.
@@ -109,7 +108,6 @@ quote: העתקה מדויקת, תו בתו, של דברי הדובר מהטקס
 name: שם הדובר המלא כפי שבטקסט, או null. role: תפקידו כפי שבטקסט, או null. לפחות אחד מהם חובה. אסור להשלים שם או תפקיד מידע כללי.
 company: שם החברה שהדובר מייצג, כפי שבטקסט. שם של אדם אינו חברה.
 topic: אחד מ: תוצאות ותחזית | אסטרטגיה וצמיחה | עסקאות | שוק וביקושים | מימון | רגולציה
-context: משפט אחד במילים שלך — על מה דיבר. רק עובדות ומספרים מהטקסט, בלי פרשנות.
 עד 2 התבטאויות לטקסט, השונות זו מזו. טקסט בלי התבטאות מתאימה — אל תחזיר עבורו דבר.`
 
 const TOPICS = ['תוצאות ותחזית', 'אסטרטגיה וצמיחה', 'עסקאות', 'שוק וביקושים', 'מימון', 'רגולציה']
@@ -151,7 +149,13 @@ export function verify(out, cand, companies) {
   const src = norm(cand.text)
   const found = locate(src, norm(out.quote))
   if (!found) return { why: 'הציטוט לא נמצא במקור' }
-  const { at, text: quote } = found
+  const { at } = found
+  let quote = found.text
+  // ציטוט ארוך שנקטע באמצע משפט → עד סוף המשפט השלם האחרון
+  if (quote.split(' ').length > 25 && !/^\s*(?:[.!?"•■]|$)/.test(src.slice(at + quote.length))) {
+    const cut = quote.search(/[.!?] [^.!?]*$/)
+    if (cut > 0 && quote.slice(0, cut).split(' ').length >= MIN_QUOTE_WORDS) quote = quote.slice(0, cut)
+  }
   const words = quote.split(' ').length
   if (words < MIN_QUOTE_WORDS || words > MAX_QUOTE_WORDS) return { why: `אורך ציטוט ${words}` }
   // בתוך מירכאות במקור = ציטוט ישיר; אחרת חייב לבוא אחרי "אמר כי" או "המנכ"ל:"
@@ -160,7 +164,7 @@ export function verify(out, cand, companies) {
 
   let name = norm(out.name) || null
   if (name && !name.split(' ').every((w) => src.includes(w))) name = null
-  if (name && (ROLE.test(name) || name.split(' ').length > 5)) name = null
+  if (name && (ROLE.test(name) || /^דבר /.test(name) || !/^\S{2,}(?: \S{2,}){1,4}$/.test(name))) name = null
   let role = norm(out.role) || null
   if (role && (!ROLE.test(role) || role.length > 70)) role = null
   // כל תפקיד שנטען חייב להופיע במקור
@@ -182,12 +186,14 @@ export function verify(out, cand, companies) {
   let m = cand.official ? { company_id: cand.company_id, company_name: cand.company_name } : { company_id: null }
   if (!m.company_id && roleCo) m = asCompany(roleCo)
   if (!m.company_id) m = asCompany(co)
+  // ה-AI קיצר את השם ("אפ טכנולוגיות" במקום באפ) — החברה שהפיד זיהה, אם השמות חולקים מילה
+  if (!m.company_id && cand.company_id && co.split(' ').some((w) => w.length > 3 && (cand.company_name ?? '').split(' ').includes(w)))
+    m = { company_id: cand.company_id, company_name: cand.company_name }
   // שם פרטי של הדובר שהוא גם שם חברה ("הראל ויזל") אינו זיהוי חברה
   if (!cand.official && m.company_name && name?.split(' ').includes(m.company_name) && !new RegExp(`(?:חברת|קבוצת|מניית|ביטוח) ${m.company_name}`).test(src))
     return { why: `"${m.company_name}" הוא שם הדובר` }
   if (!m.company_id) return { why: `"${co}" אינה חברה סחירה מזוהה` }
 
-  const context = norm(out.context) || null
   return {
     row: {
       item_id: cand.item_id,
@@ -197,7 +203,6 @@ export function verify(out, cand, companies) {
       quote,
       is_verbatim,
       topic: TOPICS.includes(out.topic) ? out.topic : null,
-      context: context && !unsupported(context, cand.text, companies) ? context.slice(0, 260) : null,
       published_at: cand.published_at,
       dedupe_key: createHash('sha1').update(`${m.company_id}|${quote.replace(/[^א-תa-z0-9]/gi, '')}`).digest('hex'),
     },
@@ -343,7 +348,16 @@ async function main() {
       ans = await ask(batch)
     }
     if (ans === 'quota') { quotaOut = true; break }
-    if (!ans) { failed += batch.length; continue } // קבוצה בודדת שנכשלה לא מפילה את הריצה
+    if (!ans) {
+      // תשובה שבורה על קבוצה → כל טקסט לבד; מה שנכשל גם אז נספר ולא מפיל את הריצה
+      ans = []
+      for (const [k, c] of batch.entries()) {
+        await sleep(6000)
+        const one = await ask([c])
+        if (Array.isArray(one)) ans.push(...one.map((o) => ({ ...o, i: k + 1 })))
+        else failed++
+      }
+    }
     for (const o of ans) {
       const cand = batch[Number(o.i) - 1]
       if (!cand) continue

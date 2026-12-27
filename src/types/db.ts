@@ -73,7 +73,6 @@ export interface Statement {
   quote: string
   is_verbatim: boolean // true = במירכאות במקור; false = העיתון מסר את דבריו
   topic: string | null
-  context: string | null
   published_at: string
   source_name: string
   source_url: string | null

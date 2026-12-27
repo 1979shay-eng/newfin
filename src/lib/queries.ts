@@ -219,7 +219,7 @@ export async function fetchStatements(limit = 300): Promise<Statement[]> {
   const { data, error } = await supabase
     .from('statements')
     .select(
-      'id, company_id, speaker_name, speaker_role, quote, is_verbatim, topic, context, published_at, companies ( name_he ), items ( title, original_url, sources ( name ) )',
+      'id, company_id, speaker_name, speaker_role, quote, is_verbatim, topic, published_at, companies ( name_he ), items ( title, original_url, sources ( name ) )',
     )
     .gte('published_at', since)
     .order('published_at', { ascending: false })
