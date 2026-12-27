@@ -47,18 +47,40 @@ const norm = (s) =>
 
 const ROLE_PATTERNS = [
   /מנכ"לי?ת?/, /יו"ר/, /בעלי? (?:ה)?שליטה|בעלת (?:ה)?שליטה/, /סמנכ"לי?ת?/, /משנה למנכ"ל/,
-  /מייסד/, /נשיא/, /דירקטור/, /בעלי? (?:ה)?מניות|בעלת (?:ה)?מניות/, /שות[פף]/,
+  /מייסד/, /נשיא/, /דירקטור/, /בעלי? (?:ה)?מניות|בעלת (?:ה)?מניות/,
 ]
 const ROLE = new RegExp(ROLE_PATTERNS.map((r) => r.source).join('|'))
 const NOT_INSIDER =
   /ועד (?:ה)?עובדי|ארגון (?:ה)?עובדי|הוועד|הסתדרות|לשעבר|משרד ה|רשות ני"ע|רשות ניירות|אנליסט|שר(?:ת)? ה|ראש (?:ה)?ממשלה|נגיד/
 
-// האם שווה לשלוח ל-AI: יש תפקיד או "שם שם:", ויש ציטוט או נקודתיים של דובר
+// פועל אמירה. בלעדיו (או בלי "דובר:") משפט שאינו במירכאות הוא דיווח של העיתון,
+// לא התבטאות — "יוגב יתמנה ליו"ר" נכנס כך בהרצת הניסיון הראשונה.
+const SAYS = 'אמר|אמרה|אומר|אומרת|מסר|מסרה|ציין|ציינה|הוסיף|הוסיפה|טוען|טוענת|לדברי|לדבריו|לדבריה|סיפר|סיפרה|מספר|מספרת|הבהיר|הבהירה|הסביר|הסבירה|מסביר|מסבירה|העריך|מעריך|מעריכה|כתב|כתבה|הדגיש|הדגישה'
+const LEAD = new RegExp(`(?:^|[ "(])(?:${SAYS})(?![א-ת])[^.•■;]{0,110}$|(?:${ROLE.source})[^.•■;"]{0,60}: ?$`)
+
+// האם שווה לשלוח ל-AI: ציטוט של ממש לצד תפקיד או "שם שם:", או תפקיד עם פועל אמירה
 export function isCandidate(text) {
   const t = norm(text)
-  const quoted = /"[^"]{15,}"/.test(t)
-  const named = /[א-ת'"]{2,} [א-ת'"]{2,}: ?"?/.test(t)
-  return (ROLE.test(t) && (quoted || /: /.test(t))) || (named && quoted)
+  const quoted = /(?<![א-ת])"[^"]*(?:[א-ת]"[א-ת][^"]*)*"/.test(t) && [...t.matchAll(/(?<![א-ת])"((?:[^"]|(?<=[א-ת])"(?=[א-ת]))+)"/g)].some((m) => m[1].trim().split(' ').length >= MIN_QUOTE_WORDS)
+  const named = /[א-ת'"]{2,} [א-ת'"]{2,}: ?"/.test(t)
+  if (quoted) return ROLE.test(t) || named
+  return new RegExp(`(?:${ROLE.source})[^.•■;]{0,60}(?:: |(?<![א-ת])(?:${SAYS})(?![א-ת]))`).test(t)
+}
+
+// מאתר את הציטוט במקור גם כשה-AI שינה פיסוק או רווח, ומחזיר את הנוסח של המקור עצמו
+export function locate(src, quote) {
+  const keep = /[א-תa-z0-9]/i
+  const pos = []
+  let flat = ''
+  for (let i = 0; i < src.length; i++) if (keep.test(src[i])) { flat += src[i]; pos.push(i) }
+  const q = [...quote].filter((c) => keep.test(c)).join('')
+  const at = q ? flat.indexOf(q) : -1
+  if (at === -1) return null
+  const start = pos[at]
+  const end = pos[at + q.length - 1] + 1
+  // חייב להתחיל ולהסתיים בגבול מילה
+  if (keep.test(src[start - 1] ?? ' ') || keep.test(src[end] ?? ' ')) return null
+  return { at: start, text: src.slice(start, end) }
 }
 
 // ── המועד האחרון שהגיע (Date), לפי שעון ישראל ──
@@ -81,7 +103,7 @@ const SYSTEM = `אתה עורך באתר שוק הון ישראלי. מהטקס�
 מי נחשב: מנכ"ל, יו"ר דירקטוריון, בעל שליטה, בעל מניות מהותי, מייסד, סמנכ"ל, משנה למנכ"ל, דירקטור — בתפקיד כיום.
 מי לא: ועד עובדים, שר, רגולטור, אנליסט, עיתונאי, לקוח, עורך דין, מי שכבר אינו בתפקיד, וחברה זרה.
 מה נחשב: תוצאות, תחזית, אסטרטגיה, עסקאות, ביקושים ושוק, מימון, רגולציה שמשפיעה על החברה.
-מה לא: פוליטיקה, הספד, ברכות, עניינים אישיים, עדות במשפט, סיסמה שיווקית ריקה.
+מה לא: ידיעה של העיתון על מינוי, פרישה או עסקה שאין בה דברים שמישהו אמר, פוליטיקה, הספד, ברכות, עניינים אישיים, עדות במשפט, סיסמה שיווקית ריקה.
 
 quote: העתקה מדויקת, תו בתו, של דברי הדובר מהטקסט. אסור לקצר באמצע, לתקן או לנסח מחדש. 4 עד 45 מילים, בלי המירכאות שמסביב.
 name: שם הדובר המלא כפי שבטקסט, או null. role: תפקידו כפי שבטקסט, או null. לפחות אחד מהם חובה. אסור להשלים שם או תפקיד מידע כללי.
@@ -96,7 +118,7 @@ async function ask(batch) {
   const user = batch
     .map((c, k) => `i=${k + 1}\nחברה משוערת: ${c.company_name ?? '—'}\nטקסט: ${c.text}`)
     .join('\n\n')
-  let last
+  let quota = 0
   for (const model of MODELS) {
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -110,25 +132,31 @@ async function ask(batch) {
       }),
     })
     if (res.ok) {
-      const out = JSON.parse((await res.json()).choices?.[0]?.message?.content ?? '{}')
-      if (!Array.isArray(out.items)) throw new Error('תשובה בלי items')
-      return out.items
+      try {
+        const out = JSON.parse((await res.json()).choices?.[0]?.message?.content ?? '{}')
+        if (Array.isArray(out.items)) return out.items
+      } catch { /* JSON שבור — עוברים למודל הבא */ }
+      console.warn(`⚠️ תשובה לא תקינה (${model})`)
+      continue
     }
     flagDeadModel(res.status, model)
-    last = `Groq ${res.status} (${model})`
-    console.warn(`⚠️ ${last}`)
+    if (res.status === 429) quota++
+    console.warn(`⚠️ Groq ${res.status} (${model})`)
   }
-  throw new Error(last)
+  return quota === MODELS.length ? 'quota' : null
 }
 
 // ── אימות מול המקור. מחזיר { row } או { why } ──
 export function verify(out, cand, companies) {
   const src = norm(cand.text)
-  const quote = norm(out.quote).replace(/^["\s]+|["\s.,]+$/g, '')
+  const found = locate(src, norm(out.quote))
+  if (!found) return { why: 'הציטוט לא נמצא במקור' }
+  const { at, text: quote } = found
   const words = quote.split(' ').length
   if (words < MIN_QUOTE_WORDS || words > MAX_QUOTE_WORDS) return { why: `אורך ציטוט ${words}` }
-  const at = src.indexOf(quote)
-  if (at === -1) return { why: 'הציטוט לא נמצא במקור' }
+  // בתוך מירכאות במקור = ציטוט ישיר; אחרת חייב לבוא אחרי "אמר כי" או "המנכ"ל:"
+  const is_verbatim = (src.slice(0, at).match(/(?<![א-ת])"|"(?![א-ת])/g) || []).length % 2 === 1
+  if (!is_verbatim && !LEAD.test(src.slice(0, at))) return { why: 'דיווח של העיתון, לא התבטאות' }
 
   let name = norm(out.name) || null
   if (name && !name.split(' ').every((w) => src.includes(w))) name = null
@@ -161,8 +189,7 @@ export function verify(out, cand, companies) {
       speaker_name: name,
       speaker_role: role,
       quote,
-      // בתוך מירכאות במקור = ציטוט ישיר; אחרת העיתון מוסר את דבריו
-      is_verbatim: (src.slice(0, at).match(/(?<![א-ת])"|"(?![א-ת])/g) || []).length % 2 === 1,
+      is_verbatim,
       topic: TOPICS.includes(out.topic) ? out.topic : null,
       context: context && !unsupported(context, cand.text, companies) ? context.slice(0, 260) : null,
       published_at: cand.published_at,
@@ -214,7 +241,7 @@ export function pressSnippets(text) {
 }
 
 // ── מועמדים מהודעות החברות במאיה ──
-async function mayaCandidates(sinceIso) {
+async function mayaCandidates(sinceIso, limit = MAX_PDFS) {
   const { data, error } = await db
     .from('items')
     .select('id, title, original_url, published_at, company_id, companies ( name_he ), sources!inner ( name )')
@@ -224,7 +251,7 @@ async function mayaCandidates(sinceIso) {
     .ilike('original_url', '%.pdf')
     .not('company_id', 'is', null)
     .order('published_at', { ascending: false })
-    .limit(MAX_PDFS)
+    .limit(limit)
   if (error) throw error
   if (!data.length) return []
   const { openMaya } = await import('./maya.mjs')
@@ -232,11 +259,13 @@ async function mayaCandidates(sinceIso) {
   const { browser, ctx } = await openMaya()
   const out = []
   let read = 0
+  let withRole = 0
   try {
     for (const r of data) {
       try {
         const { text } = await pdfToText(await mayaFile(ctx, r.original_url, 40000), { maxPages: 12 })
         read++
+        if (/מנכ"ל[^.]{0,80}(?:אמר|מסר|ציין|:)/.test(norm(text))) withRole++
         for (const s of pressSnippets(text)) {
           out.push({
             item_id: r.id, published_at: r.published_at, company_id: r.company_id,
@@ -251,7 +280,7 @@ async function mayaCandidates(sinceIso) {
   } finally {
     await browser.close()
   }
-  console.log(`📄 מאיה: נקראו ${read}/${data.length} הודעות, ${out.length} קטעים עם ציטוט`)
+  console.log(`📄 מאיה: נקראו ${read}/${data.length} הודעות, ב-${withRole} מוזכר מנכ"ל שמדבר, ${out.length} קטעים עם ציטוט`)
   return out
 }
 
@@ -273,7 +302,7 @@ async function main() {
   const cands = await newsCandidates(since)
   console.log(`🗣️  עיתונות: ${cands.length} מועמדים`)
   try {
-    cands.push(...(await mayaCandidates(since)))
+    cands.push(...(await mayaCandidates(since, days ? 120 : MAX_PDFS)))
   } catch (e) {
     console.warn('⚠️ מאיה לא נקראה הפעם:', e.message)
   }
@@ -288,10 +317,19 @@ async function main() {
   const queue = cands.filter((c) => !done.has(c.item_id))
 
   const rows = []
+  let failed = 0
+  let quotaOut = false
   for (let i = 0; i < queue.length; i += BATCH) {
     if (i) await sleep(PAUSE_MS)
     const batch = queue.slice(i, i + BATCH)
-    for (const o of await ask(batch)) {
+    let ans = await ask(batch)
+    if (ans === 'quota') {
+      await sleep(65000) // מגבלת הדקה מתאפסת; אם גם אז נדחה — זו המכסה היומית
+      ans = await ask(batch)
+    }
+    if (ans === 'quota') { quotaOut = true; break }
+    if (!ans) { failed += batch.length; continue } // קבוצה בודדת שנכשלה לא מפילה את הריצה
+    for (const o of ans) {
       const cand = batch[Number(o.i) - 1]
       if (!cand) continue
       const v = verify(o, cand, companies)
@@ -305,6 +343,9 @@ async function main() {
     const { error: e } = await db.from('statements').upsert(rows, { onConflict: 'dedupe_key', ignoreDuplicates: true })
     if (e) throw e
   }
+  if (failed) console.warn(`⚠️ ${failed} טקסטים לא נבדקו (תשובות לא תקינות)`)
+  // מכסה שאזלה → המועד נשאר פתוח וינוסה בסבב הבא; מה שנמצא כבר נשמר
+  if (quotaOut) return console.warn(`⚠️ המכסה היומית אזלה — נשמרו ${rows.length}, ההמשך בסבב הבא`)
   if (slot) {
     const { error: e } = await db.from('statement_runs').upsert({ slot: slot.toISOString(), candidates: queue.length, saved: rows.length })
     if (e) throw e
