@@ -32,6 +32,11 @@ const SORT_OPTS: { key: Sort; label: string }[] = [
   { key: 'time', label: 'זמן' },
 ]
 
+// "הכי חשוב עכשיו" — כמה ידיעות ביחד, כמה קבוצות, וכל כמה שניות הן מתחלפות
+const TOP_PER_PAGE = 3
+const TOP_MAX_PAGES = 3
+const TOP_ROTATE_SEC = 12
+
 export default function Feed() {
   const [items, setItems] = useState<FeedItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -198,15 +203,23 @@ export default function Feed() {
   const isNew = (it: FeedItem) => lastSeen !== null && +new Date(it.published_at) > lastSeen
   const newCount = useMemo(() => filtered.filter(isNew).length, [filtered, lastSeen])
 
-  // "הכי חשוב עכשיו": עד 3 ידיעות בחשיבות גבוהה מ-24 השעות האחרונות, לפי דירוג משולב.
+  // "הכי חשוב עכשיו": עד 9 ידיעות בחשיבות גבוהה מ-24 השעות האחרונות, לפי דירוג משולב —
+  // מוצגות 3 בכל פעם ומתחלפות (ראה TopNow). קבוצה חלקית לא מוצגת, כדי שלא יהיה חור.
+  // ידיעה אחת לחברה: חברה שהגישה ביום אחד דוחות לשלושה רבעונים מילאה קבוצה שלמה.
   // רק במיון לפי זמן (בשאר המיונים הרשימה עצמה כבר מתחילה בחשובות) ובלי חיפוש פעיל.
   const topNow = useMemo(() => {
     if (sort !== 'time' || archive || query.trim()) return []
     const since = Date.now() - 24 * 3600e3
-    return filtered
+    const seen = new Set<string>()
+    const top = filtered
       .filter((it) => impLevel(it.materiality_score) === 'high' && +new Date(it.published_at) >= since)
       .sort((a, b) => rankScore(b) - rankScore(a))
-      .slice(0, 3)
+      .filter((it) => {
+        const key = it.company_id ?? it.id
+        return !seen.has(key) && !!seen.add(key)
+      })
+      .slice(0, TOP_PER_PAGE * TOP_MAX_PAGES)
+    return top.length > TOP_PER_PAGE ? top.slice(0, top.length - (top.length % TOP_PER_PAGE)) : top
   }, [filtered, sort, archive, query])
 
   return (
@@ -415,51 +428,119 @@ export default function Feed() {
 }
 
 // ── הכי חשוב עכשיו ───────────────────────────────────────────────
-// עמוד ראשון של עיתון: עד 3 כותרות, זו לצד זו, מופרדות בקווים דקים — בלי
-// כרטיסים ובלי צל. כותרת בלבד (בלי תקציר AI); לחיצה קופצת לכרטיס המלא ברשימה.
+// עמוד ראשון של עיתון: 3 כותרות זו לצד זו, מופרדות בקווים דקים — בלי כרטיסים ובלי
+// צל. כותרת בלבד (בלי תקציר AI); לחיצה קופצת לכרטיס המלא ברשימה.
+// כשיש יותר מ-3 הקבוצות מתחלפות כל TOP_ROTATE_SEC שניות. ההחלפה נעצרת בריחוף, במיקוד
+// מקלדת ובכפתור ההשהיה (חובת נגישות, WCAG 2.2.2), ולא מתחילה לבד כשהמשתמש ביקש
+// במערכת ההפעלה פחות תנועה. כל הקבוצות מונחות זו על זו באותו תא, ולכן הגובה קבוע
+// והרשימה שמתחת לא קופצת.
 function TopNow({ items }: { items: FeedItem[] }) {
+  const pages: FeedItem[][] = []
+  for (let i = 0; i < items.length; i += TOP_PER_PAGE) pages.push(items.slice(i, i + TOP_PER_PAGE))
+  const [current, setCurrent] = useState(0)
+  const [paused, setPaused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const page = current % pages.length // רענון הפיד יכול לצמצם את מספר הקבוצות
+  const rotating = pages.length > 1 && !paused && !hovered && !focused
+
+  useEffect(() => {
+    if (!rotating) return
+    const id = setInterval(() => {
+      if (!document.hidden) setCurrent((page + 1) % pages.length)
+    }, TOP_ROTATE_SEC * 1000)
+    return () => clearInterval(id)
+  }, [rotating, page, pages.length])
+
   return (
-    <section aria-labelledby="top-now" className="mt-5">
-      <h2 id="top-now" className="mb-2 px-1 text-[13px] font-bold" style={{ color: 'var(--muted)' }}>
-        הכי חשוב עכשיו · 24 השעות האחרונות
-      </h2>
-      <ol
-        className="grid rounded-[14px] border lg:grid-cols-3"
+    <section
+      aria-labelledby="top-now"
+      className="mt-5"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={(e) => setFocused(e.target.matches(':focus-visible'))}
+      onBlur={() => setFocused(false)}
+    >
+      <div className="mb-2 flex min-h-6 items-center justify-between gap-4 px-1">
+        <h2 id="top-now" className="text-[13px] font-bold" style={{ color: 'var(--muted)' }}>
+          הכי חשוב עכשיו · 24 השעות האחרונות
+        </h2>
+        {pages.length > 1 && (
+          <div className="flex shrink-0 items-center">
+            {pages.map((_, i) => (
+              <button
+                key={i}
+                onClick={() => setCurrent(i)}
+                aria-label={`קבוצה ${i + 1} מתוך ${pages.length}`}
+                aria-current={i === page ? 'true' : undefined}
+                className="flex h-6 w-6 items-center justify-center"
+              >
+                <span
+                  className={`h-2 rounded-full ${i === page ? 'w-4' : 'w-2'}`}
+                  style={{ background: i === page ? 'var(--accent)' : 'var(--muted2)' }}
+                />
+              </button>
+            ))}
+            <button
+              onClick={() => setPaused((p) => !p)}
+              aria-label={paused ? 'הפעלת ההתחלפות' : 'השהיית ההתחלפות'}
+              title={paused ? 'הפעלת ההתחלפות' : 'השהיית ההתחלפות'}
+              className="flex h-6 w-6 items-center justify-center"
+              style={{ color: 'var(--muted)' }}
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d={paused ? 'M7 4v16l13-8z' : 'M6 4h4v16H6zM14 4h4v16h-4z'} />
+              </svg>
+            </button>
+          </div>
+        )}
+      </div>
+      <div
+        className="grid overflow-hidden rounded-[14px] border"
         style={{ background: 'var(--surface)', borderColor: 'var(--line2)' }}
       >
-        {items.map((it, i) => {
-          const sector = it.company_sector && it.company_sector !== 'אחר' ? it.company_sector : it.headline_tag
-          return (
-            <li
-              key={it.id}
-              className={i ? 'border-t lg:border-r lg:border-t-0' : undefined}
-              style={{ borderColor: 'var(--line2)' }}
-            >
-              <a
-                href={`#item-${it.id}`}
-                className="flex h-full flex-col gap-2 px-5 py-4 transition-colors duration-150 hover:bg-[var(--hover)]"
-              >
-                <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-bold" style={{ color: 'var(--ink2)' }}>
-                  <ImportanceMark score={it.materiality_score} />
-                  {it.company_name && <span>{it.company_name}</span>}
-                  {sector && (
-                    <span className="nf-sc rounded-md px-2 py-0.5 text-[12px]" style={{ ['--sc' as string]: sectorColor(sector) }}>
-                      {sector}
-                    </span>
-                  )}
-                </span>
-                <span className="font-display text-[18px] font-bold leading-[1.4]" style={{ color: 'var(--ink)' }}>
-                  {it.title}
-                </span>
-                <span className="mt-auto text-[12px] tabular-nums" style={{ color: 'var(--muted)' }}>
-                  {new Date(it.published_at).toLocaleTimeString('he-IL', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' })}
-                </span>
-              </a>
-            </li>
-          )
-        })}
-      </ol>
+        {pages.map((group, p) => (
+          <ol
+            key={p}
+            aria-hidden={p !== page}
+            data-on={p === page}
+            className="nf-top-page col-start-1 row-start-1 grid lg:grid-cols-3"
+          >
+            {group.map((it, i) => (
+              <TopNowItem key={it.id} item={it} index={i} />
+            ))}
+          </ol>
+        ))}
+      </div>
     </section>
+  )
+}
+
+function TopNowItem({ item: it, index: i }: { item: FeedItem; index: number }) {
+  const sector = it.company_sector && it.company_sector !== 'אחר' ? it.company_sector : it.headline_tag
+  return (
+    <li className={i ? 'border-t lg:border-r lg:border-t-0' : undefined} style={{ borderColor: 'var(--line2)' }}>
+      <a
+        href={`#item-${it.id}`}
+        className="flex h-full flex-col gap-2 px-5 py-4 transition-colors duration-150 hover:bg-[var(--hover)]"
+      >
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-bold" style={{ color: 'var(--ink2)' }}>
+          <ImportanceMark score={it.materiality_score} />
+          {it.company_name && <span>{it.company_name}</span>}
+          {sector && (
+            <span className="nf-sc rounded-md px-2 py-0.5 text-[12px]" style={{ ['--sc' as string]: sectorColor(sector) }}>
+              {sector}
+            </span>
+          )}
+        </span>
+        <span className="font-display text-[18px] font-bold leading-[1.4]" style={{ color: 'var(--ink)' }}>
+          {it.title}
+        </span>
+        <span className="mt-auto text-[12px] tabular-nums" style={{ color: 'var(--muted)' }}>
+          {new Date(it.published_at).toLocaleTimeString('he-IL', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' })}
+        </span>
+      </a>
+    </li>
   )
 }
 

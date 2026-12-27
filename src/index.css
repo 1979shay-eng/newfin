@@ -304,7 +304,43 @@
     animation: nfDrift3 38s ease-in-out infinite;
   }
 
+  /* "הכי חשוב עכשיו": הקבוצה היוצאת נמוגה, ואז הנכנסת עולה — כותרת אחר כותרת */
+  .nf-top-page {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 160ms ease-in,
+      visibility 0s 160ms;
+  }
+  .nf-top-page[data-on='true'] {
+    opacity: 1;
+    visibility: visible;
+    transition:
+      opacity 240ms ease-out 140ms,
+      visibility 0s 140ms;
+  }
+  @keyframes nfTopIn {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  .nf-top-page[data-on='true'] a {
+    animation: nfTopIn 320ms cubic-bezier(0.22, 1, 0.36, 1) 140ms backwards;
+  }
+  .nf-top-page[data-on='true'] li:nth-child(2) a {
+    animation-delay: 210ms;
+  }
+  .nf-top-page[data-on='true'] li:nth-child(3) a {
+    animation-delay: 280ms;
+  }
+
   @media (prefers-reduced-motion: reduce) {
+    .nf-top-page,
+    .nf-top-page[data-on='true'] {
+      transition: none;
+    }
+    .nf-top-page[data-on='true'] a,
     .animate-fade-up,
     .animate-grow-up,
     .animate-twinkle,
