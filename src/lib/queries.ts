@@ -1,6 +1,6 @@
 import { supabase, isSupabaseConfigured } from './supabase'
 import { mockFeed } from './mockData'
-import type { FeedItem } from '../types/db'
+import type { FeedItem, Statement } from '../types/db'
 
 export async function fetchFeed(limit = 40): Promise<FeedItem[]> {
   if (!isSupabaseConfigured) return mockFeed
@@ -210,4 +210,26 @@ export async function fetchCompanies(): Promise<CompanyRow[]> {
   }
 
   return (data ?? []) as CompanyRow[]
+}
+
+// ── התבטאויות של בעלי עניין — 90 הימים האחרונים ──
+export async function fetchStatements(limit = 300): Promise<Statement[]> {
+  if (!isSupabaseConfigured) return []
+  const since = new Date(Date.now() - 90 * 24 * 3600e3).toISOString()
+  const { data, error } = await supabase
+    .from('statements')
+    .select(
+      'id, company_id, speaker_name, speaker_role, quote, is_verbatim, topic, context, published_at, companies ( name_he ), items ( title, original_url, sources ( name ) )',
+    )
+    .gte('published_at', since)
+    .order('published_at', { ascending: false })
+    .limit(limit)
+  if (error) throw new Error(error.message)
+  return (data ?? []).map((r: any) => ({
+    ...r,
+    company_name: r.companies?.name_he ?? '',
+    source_name: r.items?.sources?.name ?? '',
+    source_url: r.items?.original_url ?? null,
+    source_title: r.items?.title ?? '',
+  }))
 }

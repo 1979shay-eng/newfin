@@ -62,3 +62,20 @@ export interface FeedItem extends Item {
   also_reported?: AlsoReported[] // אותו סיפור במקורות נוספים (cluster_id משותף)
   tags?: string[]
 }
+
+// התבטאות של בעל עניין (collector/statements.mjs). תמיד יש שם ו/או תפקיד.
+export interface Statement {
+  id: string
+  company_id: string
+  company_name: string
+  speaker_name: string | null
+  speaker_role: string | null
+  quote: string
+  is_verbatim: boolean // true = במירכאות במקור; false = העיתון מסר את דבריו
+  topic: string | null
+  context: string | null
+  published_at: string
+  source_name: string
+  source_url: string | null
+  source_title: string
+}

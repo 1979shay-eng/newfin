@@ -17,6 +17,7 @@ const navItems: {
   desktopOnly?: boolean
 }[] = [
   { to: '/', label: 'פיד', end: true },
+  { to: '/statements', label: 'התבטאויות' },
   { to: '/markets', label: 'שווקים', marketsOnly: true },
   { to: '/indicators', label: 'אינדיקטורים' },
   { to: '/companies', label: 'חברות' },

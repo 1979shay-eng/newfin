@@ -2,6 +2,7 @@ import { Routes, Route, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import Feed from './pages/Feed'
 import Companies from './pages/Companies'
+import Statements from './pages/Statements'
 import Markets from './pages/Markets'
 import Indicators from './pages/Indicators'
 import CompanyProfile from './pages/CompanyProfile'
@@ -66,6 +67,7 @@ export default function App() {
           <Route index element={<Feed />} />
           <Route path="markets" element={<MarketsGate />} />
           <Route path="indicators" element={<Indicators />} />
+          <Route path="statements" element={<Statements />} />
           <Route path="companies" element={<Companies />} />
           <Route path="company/:slug" element={<CompanyProfile />} />
           <Route path="about" element={<About />} />
