@@ -15,6 +15,7 @@
 import { getEnv } from './env.mjs'
 import { flagDeadModel } from './signal.mjs'
 import { loadCompanies, inventedCompany, dropRelativeTime, isClickbait } from './rss.mjs'
+import { unsupportedAmount } from './amounts.mjs'
 import { classifyHeadline } from './headlines.mjs'
 import { priorityTag } from './priority.mjs'
 
@@ -72,6 +73,8 @@ export function unsupported(text, source, companies) {
   const have = new Set(numbers(source))
   const n = numbers(text).find((x) => !have.has(x))
   if (n) return `המספר ${n}`
+  const sum = unsupportedAmount(text, source)
+  if (sum) return `הסכום ${sum}`
   const co = inventedCompany(text, source, companies)
   return co ? `"${co}"` : null
 }

@@ -2,6 +2,7 @@
 // משתמש ב-Groq (חינמי, תואם OpenAI). אם אין מפתח — מנוטרל בעדינות.
 import { getEnv } from './env.mjs'
 import { loadCompanies, inventedCompany, dropRelativeTime } from './rss.mjs'
+import { expandAbbrev, unsupportedAmount, dropBadAmounts } from './amounts.mjs'
 
 const GROQ_KEY = getEnv('GROQ_API_KEY')
 const MODEL = getEnv('GROQ_MODEL') || 'qwen/qwen3.8-27b'
@@ -107,10 +108,16 @@ export async function gateThematic(item) {
     let score = Math.round(Number(out.score))
     if (!Number.isFinite(score)) score = 5
     score = Math.max(1, Math.min(10, score))
-    const bottom_line =
+    let bottom_line =
       typeof out.bottom_line === 'string' && out.bottom_line.trim()
         ? dropRelativeTime(out.bottom_line.trim(), src).text.slice(0, 500)
         : null
+    // סכום שאינו במקור: בכותרת או בעובדה עצמה → הידיעה לא נכנסת
+    const line = bottom_line ? dropBadAmounts(bottom_line, src) : { text: null, bad: null }
+    const badAmount = unsupportedAmount(headline_he, src) || line.bad
+    if (badAmount) console.warn(`🚫 סכום שאינו במקור — "${badAmount}": ${item.title.slice(0, 60)}`)
+    if (unsupportedAmount(headline_he, src) || (bottom_line && !line.text)) return { relevant: false }
+    bottom_line = line.text
     const company = typeof out.company === 'string' && out.company.trim() ? out.company.trim() : null
     return { relevant: true, company, direction, score, headline_he, bottom_line }
   } catch (e) {
@@ -139,7 +146,10 @@ export function flagDeadModel(status, model = MODEL) {
 export async function enrich(item) {
   if (!GROQ_KEY) return null
   const desc = (item.body || item.description || '').slice(0, 500)
-  const user = `כותרת: ${item.title}\nחברה: ${item.company_name ?? '—'}${desc ? `\nתקציר מהמקור: ${desc}` : ''}`
+  // קיצורי מאיה (א'$, מ'שח) נפתחים כאן: ה-AI ניחש אותם לא נכון (ראה amounts.mjs)
+  const user = expandAbbrev(
+    `כותרת: ${item.title}\nחברה: ${item.company_name ?? '—'}${desc ? `\nתקציר מהמקור: ${desc}` : ''}`,
+  )
   try {
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -181,6 +191,11 @@ export async function enrich(item) {
         console.warn(`🚫 תקציר נפסל — הזכיר את "${invented}" שלא מופיע במקור: ${item.title.slice(0, 60)}`)
         return null
       }
+      // סכום, יחידה או מטבע שאינם במקור ("550 מיליארד" במקום "550 מיליון")
+      const checked = dropBadAmounts(bottom_line, source)
+      if (checked.bad) console.warn(`🚫 סכום שאינו במקור — "${checked.bad}": ${item.title.slice(0, 60)}`)
+      if (!checked.text) return null
+      bottom_line = checked.text
       // "היום"/"מחר" שלא במקור — מושמט, לא נפסל (ראה dropRelativeTime)
       bottom_line = dropRelativeTime(bottom_line, source).text
     }
