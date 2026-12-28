@@ -35,7 +35,7 @@ const SORT_OPTS: { key: Sort; label: string }[] = [
 // "הכי חשוב עכשיו" — כמה ידיעות ביחד, כמה קבוצות, וכל כמה שניות הן מתחלפות
 const TOP_PER_PAGE = 3
 const TOP_MAX_PAGES = 3
-const TOP_ROTATE_SEC = 12
+const TOP_ROTATE_SEC = 60
 
 export default function Feed() {
   const [items, setItems] = useState<FeedItem[]>([])
