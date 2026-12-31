@@ -15,7 +15,7 @@ async function saveKeplerReports(ctx, raw) {
   const cands = []
   for (const r of raw) {
     const kind = classifyReport(r.title)
-    if (!['quarterly', 'annual', 'presentation', 'rating', 'debt'].includes(kind)) continue
+    if (!['quarterly', 'annual', 'presentation', 'rating', 'debt', 'reserves'].includes(kind)) continue
     const co = r.companies?.[0]
     if (!co?.companyId) continue
     cands.push({ rep: { id: String(r.id), title: r.title, kind, publishDate: r.publishDate }, company: { maya_company_id: String(co.companyId), name_he: co.name } })

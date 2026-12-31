@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       mode:
-        description: 'bundle = הסט המלא לניתוח (שנתי, רבעוני, מצגות, דירוג, מצבת חוב) · latest = N האחרונים'
+        description: 'bundle = הסט המלא לניתוח (שנתי, רבעוני, מצגות, דירוג, מצבת חוב) · latest = N האחרונים · reserves = דוחות עתודות (נפט וגז), האחרון לכל נכס'
         required: false
         default: 'bundle'
         type: string
@@ -65,6 +65,8 @@ jobs:
         run: |
           if [ "$IN_MODE" = "latest" ]; then
             ARGS=(--latest "$IN_LIMIT")
+          elif [ "$IN_MODE" = "reserves" ]; then
+            ARGS=(--reserves)
           else
             ARGS=(--bundle)
           fi

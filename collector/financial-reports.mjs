@@ -11,18 +11,19 @@
 //   --bundle (ברירת מחדל)  הסט המלא לניתוח: דוח שנתי אחרון, רבעוני אחרון, מצגת אחרונה,
 //                           מצגת שנתית, דוח דירוג (מעקב) אחרון, מצבת התחייבויות אחרונה (HTML).
 //                           מדווח אילו משבצות לא נמצאו (missing) — שמיר מתריע למשתמש.
+//   --reserves              חברות נפט וגז: דוח העתודות האחרון לכל נכס, 15 חודשים אחורה.
 //   --latest N              N הדוחות/מצגות האחרונים בלי משבצות (היסטוריה).
 //
 // איך מוצאים: אין במאיה נקודת קצה "דיווחים לפי חברה" פתוחה, אבל
 // GET /api/v1/reports/{id}/siblings מחזיר את דיווחי אותה חברה (30 לעמוד, אחורה בזמן).
 // הזרע: הדיווח האחרון של החברה בטבלת items של האתר.
 //
-// דגלים: --company <שם> | --maya-company-id <id>   [--bundle | --latest 8]   [--pages 60]
+// דגלים: --company <שם> | --maya-company-id <id>   [--bundle | --latest 8 | --reserves]   [--pages 60]
 //        [--job <id>] [--dry]
 import { openMaya } from './maya.mjs'
 import { db } from './db.mjs'
 import { resolveCompany } from './company-match.mjs'
-import { classifyReport, periodEndFromTitle, DOSSIER_SLOTS, DOSSIER_MAX_MONTHS, monthsAgo, matchKeplerEntity, normName, mayaGet, mayaPost, savedReportIds, fetchAndStoreReport, writeJobStatus } from './kepler-link.mjs'
+import { classifyReport, reserveAsset, periodEndFromTitle, DOSSIER_SLOTS, DOSSIER_MAX_MONTHS, monthsAgo, matchKeplerEntity, normName, mayaGet, mayaPost, savedReportIds, fetchAndStoreReport, writeJobStatus } from './kepler-link.mjs'
 
 const args = process.argv.slice(2)
 const flag = (f) => args.includes(f)
@@ -30,7 +31,7 @@ const opt = (f, d) => {
   const i = args.indexOf(f)
   return i > -1 ? args[i + 1] : d
 }
-const MODE = opt('--latest') ? 'latest' : 'bundle'
+const MODE = flag('--reserves') ? 'reserves' : opt('--latest') ? 'latest' : 'bundle'
 const LATEST_N = Math.min(Number(opt('--latest', 8)) || 8, 20)
 const MAX_PAGES = Number(opt('--pages', 60)) // 60 × 30 = 1,800 דיווחים אחורה (~שנה-שלוש, תלוי בחברה)
 const JOB = opt('--job', null)
@@ -111,6 +112,21 @@ async function findBundle(ctx, seedId) {
   return slots
 }
 
+// דוחות עתודות: האחרון לכל נכס (הדפדוף הולך אחורה בזמן). מדפדפים את כל החלון — אין סימן "זה הכל".
+const RESERVES_MONTHS = 15
+const RESERVES_MAX = 8
+async function findReserves(ctx, seedId) {
+  const byAsset = new Map()
+  for await (const rep of walkReports(ctx, seedId)) {
+    if (monthsAgo(rep.publishDate) > RESERVES_MONTHS) break
+    if (rep.kind !== 'reserves') continue
+    const key = normName(reserveAsset(rep.title))
+    if (!byAsset.has(key)) byAsset.set(key, rep)
+    if (byAsset.size >= RESERVES_MAX) break
+  }
+  return [...byAsset.values()]
+}
+
 async function findLatest(ctx, seedId, n) {
   const out = []
   for await (const rep of walkReports(ctx, seedId)) {
@@ -122,7 +138,7 @@ async function findLatest(ctx, seedId, n) {
 
 // ── הפעלה ─────────────────────────────────────────────────────────
 if (!opt('--company') && !opt('--maya-company-id')) {
-  console.log('שימוש: --company <שם> | --maya-company-id <id>   [--bundle | --latest 8] [--pages 60] [--job <id>] [--dry]')
+  console.log('שימוש: --company <שם> | --maya-company-id <id>   [--bundle | --latest 8 | --reserves] [--pages 60] [--job <id>] [--dry]')
   process.exit(2)
 }
 
@@ -161,7 +177,7 @@ try {
       } else if (!toFetch.some((r) => r.id === rep.id)) toFetch.push(rep)
     }
   } else {
-    const reps = await findLatest(ctx, seed, LATEST_N)
+    const reps = MODE === 'reserves' ? await findReserves(ctx, seed) : await findLatest(ctx, seed, LATEST_N)
     toFetch = reps.filter((r) => !have.has(r.id))
     result.already = reps.filter((r) => have.has(r.id)).map((r) => r.title)
   }
