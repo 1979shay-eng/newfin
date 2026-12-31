@@ -79,7 +79,7 @@ export function reserveAsset(title) {
   const seg = String(title ?? '').split(';').filter((x) => /עתודות|משאבים/.test(x)).pop() ?? String(title ?? '')
   const t = seg.replace(/\s+/g, ' ').trim()
   const m = t.match(/(?:^|\s)[בל](?:נכסי|נכס|פרויקט|חזקות|חזקת|רישיונות|רישיון|מאגרי|מאגר|שדות|שדה)\s+(?:ה?נפט(?: והגז| וגז)?\s+|ה?גז\s+)?(.+)$/)
-  return (m ? m[1] : t).replace(/^[-–\s]+|^של\s+/, '').split(/\s*[,(–]|\s+-\s+|\s+ורישיו/)[0].trim() || t
+  return (m ? m[1] : t).replace(/^[-–\s]+|^של\s+/, '').split(/\s*[,(–]|\s+-\s+|\s+ורישיו|\s+ליום\s/)[0].trim() || t
 }
 
 // "משבצות" הסט המלא לניתוח חברה. מצגת שנתית = מצגת שתקופתה מסתיימת ב-31.12.
