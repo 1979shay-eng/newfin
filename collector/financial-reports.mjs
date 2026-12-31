@@ -11,7 +11,7 @@
 //   --bundle (ברירת מחדל)  הסט המלא לניתוח: דוח שנתי אחרון, רבעוני אחרון, מצגת אחרונה,
 //                           מצגת שנתית, דוח דירוג (מעקב) אחרון, מצבת התחייבויות אחרונה (HTML).
 //                           מדווח אילו משבצות לא נמצאו (missing) — שמיר מתריע למשתמש.
-//   --reserves              חברות נפט וגז: דוח העתודות האחרון לכל נכס, 15 חודשים אחורה.
+//   --reserves              חברות נפט וגז: שני דוחות העתודות האחרונים לכל נכס, 15 חודשים אחורה.
 //   --latest N              N הדוחות/מצגות האחרונים בלי משבצות (היסטוריה).
 //
 // איך מוצאים: אין במאיה נקודת קצה "דיווחים לפי חברה" פתוחה, אבל
@@ -112,19 +112,24 @@ async function findBundle(ctx, seedId) {
   return slots
 }
 
-// דוחות עתודות: האחרון לכל נכס (הדפדוף הולך אחורה בזמן). מדפדפים את כל החלון — אין סימן "זה הכל".
+// דוחות עתודות: שני האחרונים לכל נכס (הדפדוף הולך אחורה בזמן). מדפדפים את כל החלון — אין סימן "זה הכל".
 const RESERVES_MONTHS = 15
-const RESERVES_MAX = 8
+const RESERVES_PER_ASSET = 2 // עדכון קצר לא מחליף את הדוח המלא שלפניו (לוויתן: 18 עמ' בפברואר, 47 בינואר)
+const RESERVES_MAX = 10
 async function findReserves(ctx, seedId) {
-  const byAsset = new Map()
+  const perAsset = new Map()
+  const out = []
   for await (const rep of walkReports(ctx, seedId)) {
     if (monthsAgo(rep.publishDate) > RESERVES_MONTHS) break
     if (rep.kind !== 'reserves') continue
     const key = normName(reserveAsset(rep.title))
-    if (!byAsset.has(key)) byAsset.set(key, rep)
-    if (byAsset.size >= RESERVES_MAX) break
+    const n = perAsset.get(key) ?? 0
+    if (n >= RESERVES_PER_ASSET) continue
+    perAsset.set(key, n + 1)
+    out.push(rep)
+    if (out.length >= RESERVES_MAX) break
   }
-  return [...byAsset.values()]
+  return out
 }
 
 async function findLatest(ctx, seedId, n) {
@@ -178,6 +183,11 @@ try {
     }
   } else {
     const reps = MODE === 'reserves' ? await findReserves(ctx, seed) : await findLatest(ctx, seed, LATEST_N)
+    if (MODE === 'reserves') {
+      result.reserves = reps.map((r) => ({ maya_report_id: r.id, asset: reserveAsset(r.title), title: r.title, published: r.publishDate.slice(0, 10) }))
+      // דיווח משותף לכמה חברות (לוויתן) שמור שורה אחת — אם כבר שמור תחת חברה אחרת, לא דורסים את השיוך
+      for (const id of reps.length ? await savedReportIds({ ids: reps.map((r) => r.id) }) : []) have.add(id)
+    }
     toFetch = reps.filter((r) => !have.has(r.id))
     result.already = reps.filter((r) => have.has(r.id)).map((r) => r.title)
   }

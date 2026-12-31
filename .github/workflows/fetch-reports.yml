@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       mode:
-        description: 'bundle = הסט המלא לניתוח (שנתי, רבעוני, מצגות, דירוג, מצבת חוב) · latest = N האחרונים · reserves = דוחות עתודות (נפט וגז), האחרון לכל נכס'
+        description: 'bundle = הסט המלא לניתוח (שנתי, רבעוני, מצגות, דירוג, מצבת חוב) · latest = N האחרונים · reserves = דוחות עתודות (נפט וגז), שני האחרונים לכל נכס'
         required: false
         default: 'bundle'
         type: string

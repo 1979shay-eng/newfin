@@ -75,9 +75,11 @@ export function classifyReport(title) {
 // שם הנכס מתוך הכותרת: "... בנכסי הנפט טיבריוס ולוגן" → "טיבריוס ולוגן". הדוח האחרון נשמר לכל נכס בנפרד.
 // זהה ל-reserveAsset בפונקציית ה-Edge shamir-reserves.
 export function reserveAsset(title) {
-  const t = String(title ?? '').replace(/\s+/g, ' ').trim()
+  // כותרת עם כמה נושאים ("...FID בפרויקט ההרחבה;דוח משאבים ... בחזקות לוויתן") → החלק של הדוח
+  const seg = String(title ?? '').split(';').filter((x) => /עתודות|משאבים/.test(x)).pop() ?? String(title ?? '')
+  const t = seg.replace(/\s+/g, ' ').trim()
   const m = t.match(/(?:^|\s)[בל](?:נכסי|נכס|פרויקט|חזקות|חזקת|רישיונות|רישיון|מאגרי|מאגר|שדות|שדה)\s+(?:ה?נפט(?: והגז| וגז)?\s+|ה?גז\s+)?(.+)$/)
-  return (m ? m[1] : t).replace(/^[-–\s]+/, '').split(/\s*[,(–]|\s+-\s+|\s+ורישיו/)[0].trim() || t
+  return (m ? m[1] : t).replace(/^[-–\s]+|^של\s+/, '').split(/\s*[,(–]|\s+-\s+|\s+ורישיו/)[0].trim() || t
 }
 
 // "משבצות" הסט המלא לניתוח חברה. מצגת שנתית = מצגת שתקופתה מסתיימת ב-31.12.
